@@ -3,13 +3,15 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase, PACKS } from './supabase';
 import { t, fmt, isFr } from './i18n';
 import InstallSheet from './InstallSheet';
+import { lazy, Suspense } from 'react';
+const MapView = lazy(() => import('./MapView'));
 import { consumeInstallParam, needsWall, openInstallSheet, openInstallWall, useInstallSheet } from './install';
 import { askPush, flushPush, pushState, syncPush, type PushState } from './push';
 
 type Near = { id: string; name: string; age: number; color: string; distance_m: number; bipped_by_me: boolean; minutes_ago: number; boosted: boolean };
 type Rev = { id: string; name: string; age: number; color: string; mutual: boolean };
 type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null };
-type Tab = 'radar' | 'bips' | 'recharge' | 'profile';
+type Tab = 'radar' | 'map' | 'bips' | 'recharge' | 'profile';
 
 const Logo = ({ s }: { s?: number }) => <span className="logo" style={s ? { fontSize: s } : undefined}><img src="/logo-128.png" alt="" /><span>Bip<i>bb</i>ip</span></span>;
 const ini = (n: string) => (n || '?').trim().slice(0, 2).toUpperCase();
@@ -23,6 +25,7 @@ const I = {
   back: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5F3F0" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>,
   x: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>,
   radar: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></svg>,
+  map: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>,
   user: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" /></svg>,
 };
 
@@ -188,6 +191,7 @@ function Main() {
   const [near, setNear] = useState<Near[]>([]);
   const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>('ask');
   const [city, setCity] = useState('');
+  const [pos, setPos] = useState<{ lat: number; lng: number } | null>(null);
   const [toast, setToast] = useState('');
   const [alarm, setAlarm] = useState(false);
   const shown = useRef(0);
@@ -216,6 +220,7 @@ function Main() {
     navigator.geolocation.watchPosition(async (p) => {
       setLoc('on');
       const { latitude: lat, longitude: lng } = p.coords;
+      setPos({ lat, lng });
       if (!named) {
         named = true;
         fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=${isFr ? 'fr' : 'en'}`)
@@ -270,13 +275,14 @@ function Main() {
     <>
       <div className="screen">
         {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} /></>}
+        {tab === 'map' && <Suspense fallback={<div className="center"><div className="spin" /></div>}><MapView me={pos} goRadar={() => setTab('radar')} /></Suspense>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
         {tab === 'profile' && <>{top}<Profile status={status} refresh={refresh} say={say} goRecharge={() => setTab('recharge')} notif={notif} setNotif={setNotif} /></>}
       </div>
       {tab !== 'recharge' && (
         <nav className="nav">
-          {([['radar', I.radar], ['bips', I.heart('currentColor', 24)], ['recharge', I.bolt('currentColor', 24)], ['profile', I.user]] as [Tab, JSX.Element][]).map(([k, ic]) => (
+          {([['radar', I.radar], ['map', I.map], ['bips', I.heart('currentColor', 24)], ['recharge', I.bolt('currentColor', 24)], ['profile', I.user]] as [Tab, JSX.Element][]).map(([k, ic]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {ic}{t[k]}
               {k === 'bips' && status.bipped_me > 0 && <span className="badge">{status.bipped_me}</span>}

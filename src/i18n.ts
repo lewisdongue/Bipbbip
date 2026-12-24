@@ -63,6 +63,11 @@ const fr = {
   installIos: 'Sur iPhone : touche Partager puis « Sur l’écran d’accueil ».',
   error: 'Oups, réessaie.',
   welcome: '300 crédits offerts pour commencer',
+  map: 'Carte',
+  mapActive: 'personnes actives sur la carte',
+  mapMe: 'Ma position',
+  mapHere: (n: number): string => `${n} ${n > 1 ? 'personnes ici en ce moment' : 'personne ici en ce moment'}`,
+  mapHint: 'Les bulles montrent où il y a du monde maintenant. Vas-y, puis ouvre le radar.',
   howTitle: 'Comment ça marche ?',
   how: [
     'Bipbbip te montre les personnes autour de toi, à moins de 300 m : au campus, au marché, en soirée. Personne ne voit ta position exacte, seulement une distance approximative.',
@@ -158,6 +163,11 @@ const en: Dict = {
   installIos: 'On iPhone: tap Share, then “Add to Home Screen”.',
   error: 'Oops, try again.',
   welcome: '300 free credits to start',
+  map: 'Map',
+  mapActive: 'people active on the map',
+  mapMe: 'My location',
+  mapHere: (n: number) => `${n} ${n > 1 ? 'people here right now' : 'person here right now'}`,
+  mapHint: 'Bubbles show where people are right now. Go there, then open the radar.',
   howTitle: 'How does it work?',
   how: [
     'Bipbbip shows you the people around you, within 300 m: on campus, at the market, at a party. Nobody sees your exact location, only an approximate distance.',
