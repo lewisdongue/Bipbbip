@@ -45,9 +45,9 @@ export async function uploadPhoto(file: File): Promise<number> {
   const { data } = await supabase.auth.getUser();
   const uid = data.user!.id;
   const img = await load(file);
-  const sharp = square(img, 900);
+  const sharp = square(img, 720);
   const blurred = lightBlur(square(img, 480));
-  const [a, b] = await Promise.all([blob(sharp), blob(blurred, 0.8)]);
+  const [a, b] = await Promise.all([blob(sharp, 0.8), blob(blurred, 0.72)]);
   const up1 = await supabase.storage.from('photos').upload(`${uid}/main.jpg`, a, { upsert: true, contentType: 'image/jpeg' });
   if (up1.error) throw up1.error;
   const up2 = await supabase.storage.from('blur').upload(`${uid}/b.jpg`, b, { upsert: true, contentType: 'image/jpeg' });

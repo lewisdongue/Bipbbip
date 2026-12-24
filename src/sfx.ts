@@ -4,15 +4,61 @@ import { primeWarpAudio } from './Warp';
    Phones only play sound that starts inside a tap, so the first tap anywhere unlocks audio. */
 
 let ctx: AudioContext | null = null;
+/* iPhone: make Bipbbip's sounds media sounds, so they play even with the silent switch on
+   (Bipbbip never records audio, so "playback" is safe here). */
+function mediaSession() {
+  try {
+    const nav = navigator as unknown as { audioSession?: { type: string } };
+    if (nav.audioSession && nav.audioSession.type !== 'playback') nav.audioSession.type = 'playback';
+  } catch { /* older iOS */ }
+}
 function ac(): AudioContext | null {
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return null;
-    if (!ctx || ctx.state === 'closed') ctx = new AC();
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    // iOS home-screen apps leave the context "interrupted" after a call, the lock screen or the app switcher: start a fresh one
+    if (!ctx || ctx.state === 'closed' || (ctx.state as string) === 'interrupted') { try { void ctx?.close(); } catch { /* */ } ctx = new AC(); }
+    if (ctx.state !== 'running') void ctx.resume().catch(() => {});
     return ctx;
   } catch { return null; }
 }
+/** Inside a tap: unlock audio for this session (iOS needs a real sound started by the gesture). */
+function unlock() {
+  mediaSession();
+  const c = ac(); if (!c) return;
+  try {
+    const b = c.createBuffer(1, 1, 22050), src = c.createBufferSource();
+    src.buffer = b; src.connect(c.destination); src.start(0);
+  } catch { /* */ }
+  // an HTML audio element in the same tap also moves iOS into media playback (silent switch ignored)
+  try {
+    if (!silentEl) {
+      silentEl = new Audio('data:audio/mp4;base64,AAAAHGZ0eXBNNEEgAAAAAE00QSBpc29tbXA0MgAAAAFtZGF0AAAAAAAAAAA=');
+      silentEl.setAttribute('playsinline', ''); silentEl.volume = 0.01;
+    }
+    void silentEl.play().catch(() => {});
+  } catch { /* */ }
+}
+let silentEl: HTMLAudioElement | null = null;
+
+/* Haptics: Android has navigator.vibrate. iPhone Safari has no vibration API, but tapping a
+   hidden iOS 18 "switch" checkbox makes the phone give a real haptic tick, so we use that there. */
+let hapticLabel: HTMLLabelElement | null = null;
+function iosHaptic() {
+  try {
+    if (!hapticLabel) {
+      hapticLabel = document.createElement('label');
+      hapticLabel.setAttribute('aria-hidden', 'true');
+      hapticLabel.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+      const i = document.createElement('input');
+      i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1;
+      hapticLabel.appendChild(i);
+      document.body.appendChild(hapticLabel);
+    }
+    hapticLabel.click();
+  } catch { /* */ }
+}
+const canVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 let muted = false;
 try { muted = localStorage.getItem('bb_mute') === '1'; } catch { /* */ }
 export const isMuted = () => muted;
@@ -31,7 +77,17 @@ function tone(f: number, at: number, dur: number, vol = 0.25, type: OscillatorTy
   o.connect(g).connect(c.destination);
   o.start(t); o.stop(t + dur + 0.02);
 }
-const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* */ } };
+const buzz = (p: number | number[]) => {
+  if (canVibrate) { try { navigator.vibrate(p); } catch { /* */ } return; }
+  // iPhone: one tick per pulse (pulses are the even entries of the pattern)
+  const pulses = Array.isArray(p) ? p.filter((_, i) => i % 2 === 0).length : 1;
+  let at = 0;
+  const gaps = Array.isArray(p) ? p : [p];
+  for (let k = 0; k < Math.min(pulses, 6); k++) {
+    window.setTimeout(iosHaptic, at);
+    at += (gaps[k * 2] || 0) + (gaps[k * 2 + 1] || 80);
+  }
+};
 
 export const sfx = {
   /** every button: a soft, round pop */
@@ -63,7 +119,11 @@ let wired = false;
 export function wireTapSounds() {
   if (wired) return;
   wired = true;
-  document.addEventListener('pointerdown', () => { primeWarpAudio(); ac(); }, { capture: true, passive: true });
+  const u = () => { primeWarpAudio(); unlock(); };
+  ['pointerdown', 'touchend', 'click', 'keydown'].forEach((ev) => document.addEventListener(ev, u, { capture: true, passive: true }));
+  // back from the lock screen / another app: wake the audio again
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') ac(); });
+  window.addEventListener('pageshow', () => ac());
   document.addEventListener('click', (e) => {
     const el = (e.target as HTMLElement | null)?.closest('button, [role="button"], .pack, .opb');
     if (!el || el.hasAttribute('data-nosfx') || (el as HTMLButtonElement).disabled) return;

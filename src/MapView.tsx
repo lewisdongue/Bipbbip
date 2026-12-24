@@ -32,16 +32,30 @@ export default function MapView({ me, goRadar }: { me: { lat: number; lng: numbe
     m.on('load', () => {
       // brighter place names: quartiers, villages, cities stand out on the dark map
       const paint = (id: string, k: string, v: unknown) => { try { m.setPaintProperty(id, k, v); } catch { /* */ } };
+      // Bipbbip night palette: deep plum ground, real blue water, green parks, glowing streets
       for (const l of m.getStyle().layers || []) {
-        if (l.id === 'background') paint(l.id, 'background-color', '#121216');
-        if (l.id === 'water') paint(l.id, 'fill-color', '#16202C');
-        if (l.id === 'landuse_park' || l.id === 'landcover_wood') paint(l.id, 'fill-color', '#15201A');
-        if (l.id === 'building') paint(l.id, 'fill-color', '#1A1A20');
-        if (l.type === 'line' && l.id.startsWith('highway')) paint(l.id, 'line-color', l.id.includes('minor') || l.id.includes('path') ? '#2B2B33' : l.id.includes('casing') ? '#3A3A44' : '#4A4A55');
+        const id = l.id;
+        if (id === 'background') paint(id, 'background-color', '#15121D');
+        if (id === 'water') paint(id, 'fill-color', '#1D4E7E');
+        if (id === 'waterway') paint(id, 'line-color', '#2A6AA6');
+        if (id === 'landuse_park') paint(id, 'fill-color', '#1E4A33');
+        if (id === 'landcover_wood') { paint(id, 'fill-color', '#1A3D2B'); paint(id, 'fill-opacity', 0.75); }
+        if (id === 'landuse_residential') { paint(id, 'fill-color', '#231C30'); paint(id, 'fill-opacity', 0.7); }
+        if (id === 'building') { paint(id, 'fill-color', '#2A2236'); paint(id, 'fill-outline-color', '#3A3048'); }
+        if (id.startsWith('aeroway')) paint(id, l.type === 'fill' ? 'fill-color' : 'line-color', '#3A3048');
+        if (l.type === 'line' && id.startsWith('highway')) {
+          const c = id.includes('motorway') ? (id.includes('casing') ? '#7A2B3E' : '#FF5E7E')
+            : id.includes('major') ? (id.includes('casing') ? '#2E2338' : '#B98A47')
+            : id.includes('path') ? '#4A4058' : '#3D3550';
+          paint(id, 'line-color', c);
+          if (id.includes('major_inner')) paint(id, 'line-opacity', 0.85);
+        }
+        if (l.type === 'line' && id.startsWith('railway')) paint(id, 'line-color', '#5B4E73');
+        if (l.type === 'line' && id.startsWith('boundary')) paint(id, 'line-color', '#6B5A86');
         if (l.type !== 'symbol') continue;
         const isPlace = l.id.startsWith('place_');
         try {
-          m.setPaintProperty(l.id, 'text-color', isPlace ? '#D9D6DE' : '#8E8B97');
+          m.setPaintProperty(l.id, 'text-color', isPlace ? (l.id.includes('city') || l.id.includes('town') ? '#FFFFFF' : '#FFD27A') : l.id.startsWith('water') ? '#7FB4E6' : '#E4DEEE');
           m.setPaintProperty(l.id, 'text-halo-color', 'rgba(0,0,0,0.85)');
           if (isPlace) m.setLayoutProperty(l.id, 'text-size', l.id.includes('city') ? 14 : 12);
           if (l.id === 'place_other' || l.id === 'place_suburb') m.setLayerZoomRange(l.id, 11, 18);

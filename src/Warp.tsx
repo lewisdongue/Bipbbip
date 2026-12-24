@@ -17,15 +17,15 @@ let sharedCtx: AudioContext | null = null;
 export function primeWarpAudio() {
   try {
     const nav = navigator as unknown as { audioSession?: { type: string } };
-    // Never "playback": on iPhone it blocks the microphone ("AudioSession category is not compatible with audio capture").
-    if (nav.audioSession && nav.audioSession.type === "playback") nav.audioSession.type = "auto";
+    // Bipbbip never uses the microphone: "playback" lets sounds play even with the silent switch on.
+    if (nav.audioSession && nav.audioSession.type !== "playback") nav.audioSession.type = "playback";
   } catch {
     /* older browsers */
   }
   try {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
-    if (!sharedCtx || sharedCtx.state === "closed") sharedCtx = new AC();
+    if (!sharedCtx || sharedCtx.state === "closed" || (sharedCtx.state as string) === "interrupted") sharedCtx = new AC();
     void sharedCtx.resume().catch(() => {});
     const b = sharedCtx.createBuffer(1, 1, 22050);
     const src = sharedCtx.createBufferSource();
