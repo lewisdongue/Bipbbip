@@ -9,7 +9,18 @@ const YAOUNDE: [number, number] = [3.848, 11.502];
 
 /* The map of Yaoundé and all of Cameroon (OpenStreetMap: every quartier, street and place),
    with where people are right now — counted by area, never one by one. */
-export default function MapView({ me, goRadar }: { me: { lat: number; lng: number } | null; goRadar: () => void }) {
+export default function MapView(props: { me: { lat: number; lng: number } | null; goRadar: () => void }) {
+  const [gen, setGen] = useState(0);
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'visible') setGen((g) => g + 1); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pageshow', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pageshow', onVis); };
+  }, []);
+  return <MapInner key={gen} {...props} rebuild={() => setGen((g) => g + 1)} />;
+}
+
+function MapInner({ me, goRadar, rebuild }: { me: { lat: number; lng: number } | null; goRadar: () => void; rebuild: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const marks = useRef<maplibregl.Marker[]>([]);
@@ -23,12 +34,20 @@ export default function MapView({ me, goRadar }: { me: { lat: number; lng: numbe
       container: box.current,
       style: 'https://tiles.openfreemap.org/styles/dark',
       center: me ? [me.lng, me.lat] : [YAOUNDE[1], YAOUNDE[0]],
+      preserveDrawingBuffer: false, fadeDuration: 0,
       zoom: 13.5, minZoom: 4.5, maxZoom: 18,
       maxBounds: [[3, -3], [22, 15]],
       attributionControl: { compact: true },
       dragRotate: false, pitchWithRotate: false,
     });
     m.touchZoomRotate.disableRotation();
+    // iPhone: the GPU drawing can be dropped (background, memory): rebuild instead of staying black
+    const canvas = m.getCanvas();
+    const lost = (e: Event) => { e.preventDefault(); window.setTimeout(rebuild, 200); };
+    canvas.addEventListener('webglcontextlost', lost);
+    let loaded = false;
+    const guard = window.setTimeout(() => { if (!loaded) rebuild(); }, 9000);
+    m.on('load', () => { loaded = true; window.clearTimeout(guard); m.resize(); });
     m.on('load', () => {
       // brighter place names: quartiers, villages, cities stand out on the dark map
       const paint = (id: string, k: string, v: unknown) => { try { m.setPaintProperty(id, k, v); } catch { /* */ } };
@@ -67,7 +86,7 @@ export default function MapView({ me, goRadar }: { me: { lat: number; lng: numbe
     const ro = new ResizeObserver(() => m.resize());
     ro.observe(box.current);
     const fix = [60, 300, 900].map((ms) => window.setTimeout(() => m.resize(), ms));
-    return () => { ro.disconnect(); fix.forEach(clearTimeout); m.remove(); map.current = null; };
+    return () => { ro.disconnect(); fix.forEach(clearTimeout); window.clearTimeout(guard); canvas.removeEventListener('webglcontextlost', lost); m.remove(); map.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

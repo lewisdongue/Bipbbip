@@ -314,7 +314,7 @@ function Main() {
 
   return (
     <>
-      <div className="screen">
+      <div className={'screen' + (tab === 'map' ? ' noscroll' : '')}>
         {tab === 'radar' && <>{top}<Radar live={watching.current} near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} refreshStatus={refresh} /></>}
         {tab === 'map' && <Suspense fallback={<div className="center"><div className="spin" /></div>}><MapView me={pos} goRadar={() => setTab('radar')} /></Suspense>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}

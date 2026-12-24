@@ -328,3 +328,6 @@ p { margin: 0; }
 @keyframes globe-spin { to { transform: translateX(-50%); } }
 @keyframes globe-breathe { 50% { filter: brightness(1.15); } }
 .loc-refresh { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--coral); background: rgba(255,77,109,.12); border-radius: 999px; padding: 6px 12px; }
+
+/* iPhone draws WebGL black inside a touch-scrolling box: the map tab must not scroll */
+.screen.noscroll { overflow: hidden; -webkit-overflow-scrolling: auto; }
