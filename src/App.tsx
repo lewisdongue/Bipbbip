@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, PACKS } from './supabase';
-import { t, fmt, isFr } from './i18n';
+import { t, fmt, isFr, setLang } from './i18n';
 import InstallSheet from './InstallSheet';
 import { sfx, wireTapSounds } from './sfx';
 import { Warp } from './Warp';
@@ -17,6 +17,8 @@ type Near = { id: string; name: string; age: number; color: string; distance_m: 
 type Rev = { id: string; name: string; age: number; color: string; mutual: boolean; photo_v: number };
 type Person = { id: string; name: string; age: number; color: string; photo_v: number; at?: string; n?: number; bipped_by_me?: boolean };
 type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null; free_bip?: boolean; photo_v?: number };
+try { const r = new URLSearchParams(location.search).get('ref'); if (r && /^[0-9a-f-]{36}$/.test(r)) localStorage.setItem('bb_ref', r); } catch { /* */ }
+
 type Tab = 'radar' | 'map' | 'bips' | 'recharge' | 'profile';
 
 const Logo = ({ s }: { s?: number }) => <span className="logo" style={s ? { fontSize: s } : undefined}><img src="/logo-128.png" alt="" /><span>Bip<i>bb</i>ip</span></span>;
@@ -185,7 +187,7 @@ function Welcome() {
   return (
     <div className="screen">
       <div className="full welcome">
-        <Logo />
+        <div className="between" style={{ alignItems: 'center' }}><Logo /><LangSwitch /></div>
         <div className="art"><MiniRadar people={DEMO} /></div>
         <div>
           <h1>{t.tagline}</h1>
@@ -374,6 +376,7 @@ function Onboard({ done }: { done: () => void }) {
   const save = async () => {
     setBusy(true); setErr('');
     const { error } = await supabase.rpc('save_profile', { p_name: name.trim(), p_age: a, p_gender: g, p_looking: lf });
+    try { const r = localStorage.getItem('bb_ref'); if (r && !error) await supabase.rpc('set_referrer', { p_ref: r }); } catch { /* */ }
     setBusy(false);
     if (error) setErr(t.error); else done();
   };
@@ -401,6 +404,7 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
   live: boolean; refreshStatus: () => void; near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
 }) {
   const [busy, setBusy] = useState('');
+  const [rep, setRep] = useState<Near | null>(null);
   const bip = async (p: Near) => {
     setBusy(p.id);
     const { data, error } = await supabase.rpc('send_bip', { p_to: p.id });
@@ -447,7 +451,7 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
             {near.length === 0 && <div className="empty">{t.noOne}</div>}
             {near.map((p) => (
               <div className="row" key={p.id}>
-                <Av p={p} />
+                <button onClick={() => setRep(p)} aria-label={t.report} data-nosfx><Av p={p} /></button>
                 <div className="tx"><b>{p.name}, {p.age}{p.boosted && <span className="tag">TOP</span>}</b><span>{t.away(p.distance_m)} · {p.minutes_ago < 3 ? t.online : t.minAgo(p.minutes_ago)}</span></div>
                 <button className={'bip' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : t.bip}</button>
               </div>
@@ -455,6 +459,7 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
           </div>
         </>
       )}
+      {rep && <ReportSheet p={rep} close={() => setRep(null)} done={(m) => { setRep(null); say(m); reload(); }} />}
     </>
   );
 }
@@ -717,6 +722,17 @@ function Alarm({ n, credits, close, done, say }: { n: number; credits: number; c
 function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status: Status; refresh: () => void; say: (m: string) => void; goRecharge: () => void; notif: PushState; setNotif: (s: PushState) => void }) {
   const [p, setP] = useState<{ id: string; name: string; age: number; color: string; visible: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [legal, setLegal] = useState(false);
+  const [del, setDel] = useState(false);
+  const deleteAccount = async () => {
+    const { data } = await supabase.auth.getUser();
+    const id = data.user?.id;
+    if (id) { await supabase.storage.from('photos').remove([`${id}/main.jpg`]); await supabase.storage.from('blur').remove([`${id}/b.jpg`]); }
+    await supabase.rpc('delete_my_account');
+    try { localStorage.clear(); } catch { /* */ }
+    await supabase.auth.signOut();
+    location.reload();
+  };
   useEffect(() => {
     supabase.auth.getUser().then(async ({ data }) => {
       const { data: pr } = await supabase.from('profiles').select('id,name,age,color,visible').eq('id', data.user!.id).single();
@@ -764,8 +780,25 @@ function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status
         </div>
       )}
       <PhoneCard onCredits={() => refresh()} />
+      <InviteCard />
+      <div className="row" style={{ padding: '14px 12px 14px 16px' }}>
+        <div className="tx"><b>{t.langRow}</b></div>
+        <LangSwitch />
+      </div>
       {ios && <div className="empty">{t.installIos}</div>}
       <p className="note" style={{ margin: '6px 0 10px' }}>{t.privacy}</p>
+      <button className="link" style={{ color: 'var(--muted)', fontSize: 13 }} onClick={() => setLegal(true)}>{t.legal}</button>
+      <button className="link" style={{ color: '#FF8FA3', fontSize: 13 }} onClick={() => setDel(true)}>{t.deleteAcc}</button>
+      {legal && <Legal close={() => setLegal(false)} />}
+      {del && (
+        <div className="sheet" onClick={() => setDel(false)}><div onClick={(e) => e.stopPropagation()}>
+          <h3>{t.deleteAcc}</h3><p>{t.deleteConfirm}</p>
+          <div style={{ display: 'grid', gap: 10 }}>
+            <button className="cta" style={{ background: '#C21E40' }} onClick={deleteAccount}>{t.deleteYes}</button>
+            <button className="cta soft" onClick={() => setDel(false)}>{t.cancel}</button>
+          </div>
+        </div></div>
+      )}
     </div>
   );
 }
@@ -834,6 +867,81 @@ function PhoneCard({ onCredits }: { onCredits: () => void }) {
     <div className="row" style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16, gap: 10 }}>
       <div className="tx"><b>{t.phoneRow}</b><span style={{ whiteSpace: 'normal' }}>{phone ? phone : t.phoneBonus}</span></div>
       {!phone && <PhoneField cta={t.phoneSave} onSaved={(_c, b) => { onCredits(); setPhone('…'); void supabase.rpc('my_phone').then(({ data }) => setPhone((data as string) || '…')); void b; }} />}
+    </div>
+  );
+}
+
+function LangSwitch() {
+  return (
+    <div className="lang">
+      <button className={isFr ? 'on' : ''} onClick={() => !isFr && setLang('fr')}>Français</button>
+      <button className={!isFr ? 'on' : ''} onClick={() => isFr && setLang('en')}>English</button>
+    </div>
+  );
+}
+
+function InviteCard() {
+  const [st, setSt] = useState<{ count: number; earned: number } | null>(null);
+  const [uid, setUid] = useState('');
+  useEffect(() => {
+    void supabase.auth.getUser().then(({ data }) => setUid(data.user?.id || ''));
+    void supabase.rpc('my_referrals').then(({ data }) => setSt(data as { count: number; earned: number }));
+  }, []);
+  const link = `https://www.bipbbip.com/?ref=${uid}`;
+  const share = async () => {
+    const text = `${t.inviteMsg} ${link}`;
+    try { if (navigator.share) { await navigator.share({ text, url: link }); return; } } catch { return; }
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  };
+  return (
+    <div className="row" style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16, gap: 10 }}>
+      <div className="tx"><b>{t.inviteTitle}</b><span style={{ whiteSpace: 'normal' }}>{st && st.count > 0 ? t.invited(st.count, st.earned) : t.inviteText}</span></div>
+      <button className="cta" style={{ background: '#25D366', color: '#0B2E17' }} disabled={!uid} onClick={share}>{t.inviteBtn}</button>
+    </div>
+  );
+}
+
+function ReportSheet({ p, close, done }: { p: { id: string; name: string }; close: () => void; done: (m: string) => void }) {
+  const send = async (reason: string | null) => {
+    await supabase.rpc('block_user', { p_id: p.id, p_report: reason });
+    done(reason ? t.reportDone : t.blocked);
+  };
+  return (
+    <div className="sheet" onClick={close}><div onClick={(e) => e.stopPropagation()}>
+      <h3>{p.name}</h3>
+      <p>{t.reportWhy}</p>
+      <div style={{ display: 'grid', gap: 8 }}>
+        {t.reportReasons.map((r) => <button key={r} className="cta soft" onClick={() => send(r)}>{t.report} · {r}</button>)}
+        <button className="cta" style={{ background: '#C21E40' }} onClick={() => send(null)}>{t.block}</button>
+        <button className="link" style={{ color: 'var(--muted)', padding: 10 }} onClick={close}>{t.cancel}</button>
+      </div>
+    </div></div>
+  );
+}
+
+function Legal({ close }: { close: () => void }) {
+  const fr = [
+    ['Qui sommes-nous', 'Bipbbip (bipbbip.com) est une application de rencontre de proximité. Contact : via le support WhatsApp indiqué dans l’appli.'],
+    ['Âge', 'Bipbbip est réservé aux personnes de 18 ans et plus. Tout compte d’un mineur est supprimé.'],
+    ['Respect', 'Interdits : faux profils, photos choquantes ou d’autres personnes, harcèlement, arnaques. Les comptes signalés peuvent être bloqués sans préavis.'],
+    ['Crédits', 'Les crédits servent uniquement dans Bipbbip, ne sont pas remboursables et ne sont pas échangeables contre de l’argent. Les 80 crédits offerts le sont une seule fois.'],
+    ['Position', 'Ta position sert à te montrer les personnes proches. Les autres ne voient jamais ta position exacte, seulement une distance arrondie. La carte montre des groupes d’au moins 2 personnes, jamais une personne seule.'],
+    ['Données', 'Nous gardons ton prénom, ton âge, ta photo, ta position récente, ton activité, ton numéro si tu le donnes et tes paiements, pour faire marcher le service et le sécuriser. Nous ne vendons pas tes données. Tu peux supprimer ton compte à tout moment dans le Profil.'],
+    ['Photos', 'Ta photo nette n’est visible que par toi, tes matchs et les personnes qui paient pour te révéler. Les autres voient une version floutée.'],
+  ];
+  const en = [
+    ['Who we are', 'Bipbbip (bipbbip.com) is a proximity dating app. Contact: through the WhatsApp support shown in the app.'],
+    ['Age', 'Bipbbip is for people aged 18 and over. Any account of a minor is deleted.'],
+    ['Respect', 'Not allowed: fake profiles, shocking photos or photos of other people, harassment, scams. Reported accounts may be blocked without notice.'],
+    ['Credits', 'Credits can only be used in Bipbbip, are not refundable and cannot be exchanged for money. The 80 free credits are given once.'],
+    ['Location', 'Your location is used to show you people nearby. Others never see your exact location, only a rounded distance. The map shows groups of at least 2 people, never one person alone.'],
+    ['Data', 'We keep your first name, age, photo, recent location, activity, your number if you give it and your payments, to run and secure the service. We do not sell your data. You can delete your account at any time in your Profile.'],
+    ['Photos', 'Your sharp photo is only visible to you, your matches and people who pay to reveal you. Everyone else sees a blurred version.'],
+  ];
+  return (
+    <div className="crop" style={{ alignItems: 'stretch', overflowY: 'auto' }}>
+      <div className="hdr"><button className="round" aria-label={t.back} onClick={close}>{I.back}</button><h1 style={{ fontSize: 20 }}>{t.legal}</h1></div>
+      {(isFr ? fr : en).map(([h, b]) => <div key={h}><b style={{ display: 'block', marginBottom: 4 }}>{h}</b><p style={{ textAlign: 'left', lineHeight: 1.55 }}>{b}</p></div>)}
     </div>
   );
 }

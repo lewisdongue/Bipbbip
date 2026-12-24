@@ -70,6 +70,20 @@ const fr = {
   photoUploading: 'Envoi de ta photo…',
   photoChange: 'Changer ma photo',
   photoErr: 'La photo n’a pas pu être envoyée. Réessaie.',
+  langRow: 'Langue',
+  inviteTitle: 'Invite tes amis · +50 crédits',
+  inviteText: 'Pour chaque ami qui rejoint Bipbbip avec ton lien, tu gagnes 50 crédits.',
+  inviteBtn: 'Inviter sur WhatsApp',
+  inviteMsg: 'Rejoins-moi sur Bipbbip 💗 Sache qui pense à toi, juste à côté :',
+  invited: (n: number, c: number): string => `${n} ami${n > 1 ? 's' : ''} invité${n > 1 ? 's' : ''} · ${c} crédits gagnés`,
+  report: 'Signaler',
+  reportDone: 'Merci, c’est signalé. On regarde ça.',
+  reportWhy: 'Que se passe-t-il ?',
+  reportReasons: ['Faux profil', 'Photo choquante', 'Harcèlement', 'Mineur', 'Autre'],
+  legal: 'Conditions et confidentialité',
+  deleteAcc: 'Supprimer mon compte',
+  deleteConfirm: 'Ton compte, ta photo, tes bips et tes crédits seront supprimés pour toujours.',
+  deleteYes: 'Oui, tout supprimer',
   locRefresh: 'Actualiser ma position',
   phoneTitle: 'Ton numéro WhatsApp',
   phoneText: 'Pour que notre support puisse récupérer ton compte et tes crédits si tu changes de téléphone, et pour qu’on te prévienne des soirées Bipbbip près de chez toi. Il n’est jamais montré aux autres.',
@@ -199,6 +213,20 @@ const en: Dict = {
   photoUploading: 'Uploading your photo…',
   photoChange: 'Change my photo',
   photoErr: 'The photo could not be uploaded. Try again.',
+  langRow: 'Language',
+  inviteTitle: 'Invite your friends · +50 credits',
+  inviteText: 'For every friend who joins Bipbbip with your link, you earn 50 credits.',
+  inviteBtn: 'Invite on WhatsApp',
+  inviteMsg: 'Join me on Bipbbip 💗 Know who’s thinking of you, right nearby:',
+  invited: (n: number, c: number): string => `${n} friend${n > 1 ? 's' : ''} invited · ${c} credits earned`,
+  report: 'Report',
+  reportDone: 'Thanks, it’s reported. We’ll look into it.',
+  reportWhy: 'What’s wrong?',
+  reportReasons: ['Fake profile', 'Shocking photo', 'Harassment', 'Under 18', 'Other'],
+  legal: 'Terms and privacy',
+  deleteAcc: 'Delete my account',
+  deleteConfirm: 'Your account, photo, bips and credits will be deleted forever.',
+  deleteYes: 'Yes, delete everything',
   locRefresh: 'Refresh my location',
   phoneTitle: 'Your WhatsApp number',
   phoneText: 'So our support can recover your account and credits if you change phones, and so we can tell you about Bipbbip nights near you. It is never shown to others.',
@@ -257,7 +285,14 @@ const en: Dict = {
 };
 const langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en']).map((l) => l.toLowerCase());
 const first = langs.find((l) => l.startsWith('fr') || l.startsWith('en'));
-export const isFr = first ? first.startsWith('fr') : false;
+let chosen: string | null = null;
+try { chosen = localStorage.getItem('bb_lang'); } catch { /* */ }
+export const isFr = chosen ? chosen === 'fr' : first ? first.startsWith('fr') : false;
+/** Switch the whole app to French or English (everything is re-rendered in the new language). */
+export function setLang(l: 'fr' | 'en') {
+  try { localStorage.setItem('bb_lang', l); } catch { /* */ }
+  location.reload();
+}
 export const t: Dict = isFr ? fr : en;
 try {
   document.documentElement.lang = isFr ? 'fr' : 'en';

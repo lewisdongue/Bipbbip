@@ -153,7 +153,7 @@ p { margin: 0; }
 .alarm .left { text-align: center; font-size: 14px; font-weight: 600; color: var(--ink); }
 
 /* sheet + toast */
-.sheet { position: absolute; inset: 0; z-index: 25; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; }
+.sheet { position: fixed; inset: 0; z-index: 2147481000; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; }
 .sheet > div { width: 100%; background: var(--s1); border-radius: 26px 26px 0 0; padding: 24px 20px calc(var(--safe-b) + 22px); text-align: center; }
 .sheet h3 { font-size: 20px; }
 .sheet p { color: var(--muted); line-height: 1.5; margin-top: 8px; }
@@ -331,3 +331,8 @@ p { margin: 0; }
 
 /* iPhone draws WebGL black inside a touch-scrolling box: the map tab must not scroll */
 .screen.noscroll { overflow: hidden; -webkit-overflow-scrolling: auto; }
+
+.lang { display: inline-flex; background: var(--s2); border-radius: 999px; padding: 3px; gap: 2px; flex: none; }
+.lang button { padding: 7px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.lang button.on { background: var(--coral); color: #fff; }
+.sheet .cta.soft { background: #2A2A33; }
