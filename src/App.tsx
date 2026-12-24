@@ -17,7 +17,7 @@ type Near = { id: string; name: string; age: number; color: string; distance_m: 
 type Rev = { id: string; name: string; age: number; color: string; mutual: boolean; photo_v: number };
 type Person = { id: string; name: string; age: number; color: string; photo_v: number; at?: string; n?: number; bipped_by_me?: boolean };
 type Conv = Person & { last_body: string | null; last_from: string | null; last_at: string | null; last_read: boolean; unread: number; matched_at: string; last_seen: string | null };
-type Msg = { id: number; from_id: string; to_id: string; body: string; created_at: string; read_at: string | null; pending?: boolean; key?: string };
+type Msg = { id: number; from_id: string; to_id: string; body: string; created_at: string; read_at: string | null; liked?: boolean; pending?: boolean; failed?: boolean; key?: string };
 type Status = { unread?: number; credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null; free_bip?: boolean; photo_v?: number };
 try { const r = new URLSearchParams(location.search).get('ref'); if (r && /^[0-9a-f-]{36}$/.test(r)) localStorage.setItem('bb_ref', r); } catch { /* */ }
 
@@ -30,6 +30,7 @@ const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = 
 
 const I = {
   bolt: (c = '#FFC53D', sz = 18) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>,
+  heartFill: (c = '#FF4D6D', sz = 13) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill={c} aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>,
   heart: (c = '#fff', sz = 22) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>,
   chev: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>,
   back: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5F3F0" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>,
@@ -603,7 +604,7 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
         ))}
         {matches.length > 0 && <div className="label">{t.matchesTitle}</div>}
         {matches.length > 0 && <div className="convs">{matches.map((c) => (
-          <button className={'conv' + (c.unread ? ' unread' : '')} key={'m' + c.id} onClick={() => window.dispatchEvent(new CustomEvent('bb:chat', { detail: c }))}>
+          <button className={'conv' + (c.unread ? ' unread' : '')} aria-label={c.name + (c.unread ? ' · ' + c.unread : '')} key={'m' + c.id} onClick={() => window.dispatchEvent(new CustomEvent('bb:chat', { detail: c }))}>
             <div className="conv-av"><Av p={c} size={54} sharp font={18} />{online(c.last_seen) && <i className="dot" />}</div>
             <div className="conv-tx">
               <div className="conv-top"><b>{c.name}</b><span className="conv-time">{when(c.last_at || c.matched_at)}</span></div>
@@ -1135,6 +1136,11 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
   const [menu, setMenu] = useState(false);
   const [report, setReport] = useState(false);
   const [seen, setSeen] = useState(them.last_seen);
+  const [fresh, setFresh] = useState(0);
+  const [showDown, setShowDown] = useState(false);
+  const [profile, setProfile] = useState(false);
+  const [pop, setPop] = useState<number | null>(null);
+  const taps = useRef<Record<string, number>>({});
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const chan = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -1155,9 +1161,9 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
     const onMsg = (e: Event) => {
       const m = (e as CustomEvent<Msg>).detail; if (m.from_id !== them.id) return;
       setMsgs((x) => (x.some((y) => y.id === m.id) ? x : [...x, m])); setTyping(false); sfx.tab(); markRead(); setSeen(new Date().toISOString());
-      if (atBottom.current) toBottom(true);
+      if (atBottom.current) toBottom(true); else setFresh((n) => n + 1);
     };
-    const onRead = (e: Event) => { const m = (e as CustomEvent<Msg>).detail; if (m.to_id !== them.id) return; setMsgs((x) => x.map((y) => (y.id === m.id ? { ...y, read_at: m.read_at } : y))); };
+    const onRead = (e: Event) => { const m = (e as CustomEvent<Msg>).detail; if (m.to_id !== them.id) return; setMsgs((x) => x.map((y) => (y.id === m.id ? { ...y, read_at: m.read_at, liked: m.liked } : y))); };
     window.addEventListener('bb:msg', onMsg); window.addEventListener('bb:msgread', onRead);
     const ch = supabase.channel('chat-' + pair, { config: { broadcast: { self: false } } })
       .on('broadcast', { event: 'typing' }, (pl) => {
@@ -1188,6 +1194,7 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
   const onScroll = () => {
     const el = list.current; if (!el) return;
     atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setShowDown(el.scrollHeight - el.scrollTop - el.clientHeight > 320); if (atBottom.current) setFresh(0);
     if (el.scrollTop < 60) void older();
   };
   const onType = (v: string) => {
@@ -1202,10 +1209,21 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
     setMsgs((x) => [...x, tmp]); if (body === undefined) onType(''); sfx.tap(); toBottom(true);
     input.current?.focus();
     const { data, error } = await supabase.rpc('send_message', { p_to: them.id, p_body: b });
-    if (error) { setMsgs((x) => x.filter((y) => y.key !== key)); say(errMsg(error)); return; }
+    if (error) { setMsgs((x) => x.map((y) => (y.key === key ? { ...y, pending: false, failed: true } : y))); sfx.error(); return; }
     const m = data as Msg;
     setMsgs((x) => x.map((y) => (y.key === key ? m : y)).filter((y, i, a) => a.findIndex((z) => z.id === y.id) === i));
     flushPush();
+  };
+  const retry = (m: Msg) => { setMsgs((x) => x.filter((y) => y.key !== m.key)); void send(m.body); };
+  const like = (m: Msg) => {
+    if (m.from_id === me.id || m.pending) return;
+    const on = !m.liked; setMsgs((x) => x.map((y) => (y.id === m.id ? { ...y, liked: on } : y)));
+    if (on) { sfx.tab(); setPop(m.id); window.setTimeout(() => setPop(null), 700); }
+    void supabase.rpc('like_message', { p_id: m.id, p_on: on });
+  };
+  const tapBubble = (m: Msg) => {
+    const k = String(m.key || m.id); const now = Date.now();
+    if (now - (taps.current[k] || 0) < 320) { taps.current[k] = 0; like(m); } else taps.current[k] = now;
   };
   const block = async () => { setMenu(false); await supabase.rpc('block_user', { p_id: them.id }); say(t.blocked); close(); };
 
@@ -1220,10 +1238,12 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
     const pv = msgs[i - 1]; const first = !pv || pv.from_id !== m.from_id || new Date(pv.created_at).toDateString() !== day;
     const emoji = /^(\p{Extended_Pictographic}|\u200d|\ufe0f|\s){1,8}$/u.test(m.body) && [...m.body].length <= 6;
     rows.push(
-      <div className={'ch-row' + (mine ? ' me' : '') + (first ? ' first' : '')} key={m.key || m.id}>
-        <div className={'ch-b' + (tail ? ' tail' : '') + (emoji ? ' emoji' : '') + (m.pending ? ' pend' : '')}>
+      <div className={'ch-row' + (mine ? ' me' : '') + (first ? ' first' : '') + (m.liked ? ' liked' : '')} key={m.key || m.id}>
+        {m.failed && <button className="ch-fail" onClick={() => retry(m)} aria-label={t.chatRetry}>!</button>}
+        <div className={'ch-b' + (tail ? ' tail' : '') + (emoji ? ' emoji' : '') + (m.pending ? ' pend' : '')} onClick={() => tapBubble(m)}>
           <span className="ch-t">{m.body}</span>
-          <span className="ch-meta">{new Date(m.created_at).toLocaleTimeString(loc_, { hour: '2-digit', minute: '2-digit' })}{mine && <Ticks read={!!m.read_at} pending={m.pending} />}</span>
+          <span className="ch-meta">{m.failed ? <span className="ch-failtx">{t.chatFailed}</span> : new Date(m.created_at).toLocaleTimeString(loc_, { hour: '2-digit', minute: '2-digit' })}{mine && !m.failed && <Ticks read={!!m.read_at} pending={m.pending} />}</span>
+          {m.liked && <span className={'ch-like' + (pop === m.id ? ' pop' : '')} aria-label={t.chatLiked}>{I.heartFill()}</span>}
         </div>
       </div>,
     );
@@ -1236,11 +1256,11 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
         <button className="ch-back" onClick={() => history.back()} aria-label={t.closeL}>
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5-7 7 7 7" /></svg>
         </button>
-        <div className="ch-who">
+        <button className="ch-who" onClick={() => setProfile(true)} aria-label={them.name}>
           <div className="conv-av"><Av p={them} size={40} sharp font={15} />{(typing || online(seen)) && <i className="dot" />}</div>
-          <div className="ch-name"><b>{them.name}</b><span className={typing || online(seen) ? 'on' : ''}>{status}{typing && <i className="ch-dots"><i /><i /><i /></i>}</span></div>
-        </div>
-        <button className="ch-more" onClick={() => setMenu((v) => !v)} aria-label="menu">
+          <div className="ch-name"><b>{them.name}</b><span className={typing || online(seen) ? 'on' : ''} aria-live="polite">{status}{typing && <i className="ch-dots" aria-hidden="true"><i /><i /><i /></i>}</span></div>
+        </button>
+        <button className="ch-more" onClick={() => setMenu((v) => !v)} aria-label={t.chatOptions} aria-expanded={menu}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg>
         </button>
         {menu && (
@@ -1252,26 +1272,44 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
           </div>
         )}
       </header>
-      <div className="ch-list" ref={list} onScroll={onScroll}>
+      <div className="ch-list" ref={list} onScroll={onScroll} role="log" aria-live="polite" aria-label={t.matchesTitle}>
         <div className="ch-pad" />
         {loaded && msgs.length === 0 && (
           <div className="ch-empty">
             <div className="ch-empty-av"><Av p={me} size={74} sharp font={24} /><span className="ch-empty-h">{I.heart('#fff', 22)}</span><Av p={them} size={74} sharp font={24} /></div>
             <b>{t.chatEmptyTitle(them.name)}</b>
             <span>{t.chatEmptyText}</span>
+            <span className="ch-hint">{t.chatLikeHint}</span>
             <div className="ch-ice">{t.chatIce.map((q: string) => <button key={q} onClick={() => void send(q)}>{q}</button>)}</div>
           </div>
         )}
         {rows}
       </div>
+      {showDown && (
+        <button className="ch-down" onClick={() => { toBottom(true); setFresh(0); }} aria-label={t.chatDown}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          {fresh > 0 && <span>{fresh}</span>}
+        </button>
+      )}
       <div className="ch-bar">
-        <textarea ref={input} rows={1} value={text} placeholder={t.chatPlaceholder} maxLength={2000}
+        <textarea ref={input} rows={1} value={text} placeholder={t.chatPlaceholder} aria-label={t.chatPlaceholder} maxLength={2000} enterKeyHint="send"
           onChange={(e) => onType(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); void send(); } }} />
+          onKeyDown={(e) => { if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229 || ('ontouchstart' in window)) return; e.preventDefault(); void send(); }} />
         <button className={'ch-send' + (text.trim() ? ' on' : '')} disabled={!text.trim()} onMouseDown={(e) => e.preventDefault()} onClick={() => void send()} aria-label={t.chatSend}>
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.1 6.5L16 12 3.3 13.9z" /></svg>
         </button>
       </div>
+      {profile && (
+        <div className="ch-prof" onClick={() => setProfile(false)} role="dialog" aria-label={them.name}>
+          <div className="ch-prof-card" onClick={(e) => e.stopPropagation()}>
+            <div className="ch-prof-ph"><Av p={them} size={260} sharp font={64} /></div>
+            <b>{them.name}, {them.age}</b>
+            <span className={online(seen) ? 'on' : ''}>{seenLabel(seen)}</span>
+            <span className="ch-prof-m">{I.heart('#FF4D6D', 16)} {t.chatMatchedOn(dayLabel(them.matched_at))}</span>
+            <button className="ch-prof-btn" onClick={() => { setProfile(false); input.current?.focus(); }}>{t.chatWrite}</button>
+          </div>
+        </div>
+      )}
       {report && <ReportSheet p={them} close={() => setReport(false)} done={(m) => { setReport(false); say(m); close(); }} />}
     </div>
   );
