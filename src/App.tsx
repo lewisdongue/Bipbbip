@@ -210,6 +210,18 @@ function Main() {
   const [askNotif, setAskNotif] = useState(false);
   const [askPhone, setAskPhone] = useState(false);
   const [warp, setWarp] = useState(() => { try { return !sessionStorage.getItem('bb_warp'); } catch { return false; } });
+  const [magic, setMagic] = useState<Person | null>(null);
+  const [me, setMe] = useState<Person | null>(null);
+  const wantMatch = useRef(new URLSearchParams(location.search).get('match') === '1');
+  const checkMatches = useCallback(async (force = false) => {
+    const { data } = await supabase.rpc('my_matches');
+    const list = (data || []) as Person[];
+    let seen: string[] | null = null;
+    try { seen = JSON.parse(localStorage.getItem('bb_seen_matches') || 'null'); } catch { /* */ }
+    const fresh = list.filter((m) => !(seen || []).includes(m.id));
+    try { localStorage.setItem('bb_seen_matches', JSON.stringify(list.map((m) => m.id))); } catch { /* */ }
+    if ((seen && fresh.length) || ((force || wantMatch.current) && list.length)) { wantMatch.current = false; setMagic(fresh[0] || list[0]); }
+  }, []);
   const [near, setNear] = useState<Near[]>([]);
   const cachedPos = (() => { try { const v = JSON.parse(localStorage.getItem('bb_pos') || 'null'); return localStorage.getItem('bb_loc') === '1' && v ? v as { lat: number; lng: number } : null; } catch { return null; } })();
   const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>(cachedPos ? 'on' : 'ask');
@@ -265,6 +277,7 @@ function Main() {
   startLocRef.current = startLoc;
 
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { const f = () => void checkMatches(true); window.addEventListener('bb:match', f); return () => window.removeEventListener('bb:match', f); }, [checkMatches]);
   useEffect(() => {
     if (!status?.has_profile) return;
     const ua = navigator.userAgent;
@@ -277,14 +290,32 @@ function Main() {
   useEffect(() => {
     void syncPush();
     const onMsg = (e: MessageEvent) => {
-      if (e.data?.type === 'bip-push') { if (e.data.kind === 'match') sfx.match(); else if (e.data.kind !== 'near') sfx.incoming(); refresh(); loadNear(); }
+      if (e.data?.type === 'bip-push') { if (e.data.kind === 'match') void checkMatches(true); else if (e.data.kind !== 'near') sfx.incoming(); refresh(); loadNear(); }
+      if (e.data?.type === 'open') {
+        // tapped a notification while the app was open: go to the exact screen
+        try {
+          const q = new URL(e.data.url, location.origin).searchParams;
+          const tb = q.get('tab');
+          if (tb === 'bips' || tb === 'map' || tb === 'radar') setTab(tb as Tab);
+          if (q.get('match') === '1') void checkMatches(true);
+          refresh(); loadNear();
+        } catch { /* */ }
+      }
       if (e.data?.type === 'resubscribe') void syncPush();
     };
     navigator.serviceWorker?.addEventListener('message', onMsg);
     const onVis = () => { if (document.visibilityState === 'visible') { setNotif(pushState()); void syncPush(); refresh(); } };
     document.addEventListener('visibilitychange', onVis);
     return () => { navigator.serviceWorker?.removeEventListener('message', onMsg); document.removeEventListener('visibilitychange', onVis); };
-  }, [refresh, loadNear]);
+  }, [refresh, loadNear, checkMatches]);
+  useEffect(() => {
+    if (!status?.has_profile || !status.photo_v) return;
+    void checkMatches();
+    void supabase.auth.getUser().then(async ({ data }) => {
+      const { data: pr } = await supabase.from('profiles').select('id,name,age,color,photo_v').eq('id', data.user!.id).single();
+      if (pr) setMe(pr as Person);
+    });
+  }, [status?.has_profile, status?.photo_v, status?.bipped_me, checkMatches]);
   useEffect(() => {
     if (!status?.has_profile || pushState() !== 'default') return;
     let last = 0;
@@ -360,6 +391,7 @@ function Main() {
       {alarm && <Alarm n={status.close_admirers} credits={status.credits} close={() => setAlarm(false)}
         done={(c, msg) => { setCredits(c); setAlarm(false); setTab('bips'); refresh(); if (msg) say(msg); }} say={say} />}
       {toast && <div className="toast">{toast}</div>}
+      {magic && !warp && <MatchMagic me={me} them={magic} close={() => setMagic(null)} open={() => { setMagic(null); setTab('bips'); }} />}
       {warp && <Warp onDone={() => { try { sessionStorage.setItem('bb_warp', '1'); } catch { /* */ } setWarp(false); }} />}
     </>
   );
@@ -406,6 +438,19 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
 }) {
   const [busy, setBusy] = useState('');
   const [rep, setRep] = useState<Near | null>(null);
+  // the radar beats like a heart: tup-tup with every pulse, stronger when a crush is close
+  useEffect(() => {
+    let n = 0;
+    const beat = () => {
+      if (document.visibilityState !== 'visible') return;
+      const strong = status.close_admirers > 0;
+      sfx.heartbeat(strong, n < 3 || strong);
+      n++;
+    };
+    const first = window.setTimeout(beat, 400);
+    const id = window.setInterval(beat, 2400);
+    return () => { window.clearTimeout(first); window.clearInterval(id); };
+  }, [status.close_admirers]);
   const bip = async (p: Near) => {
     setBusy(p.id);
     const { data, error } = await supabase.rpc('send_bip', { p_to: p.id });
@@ -414,8 +459,8 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
     const r = data as { credits: number; mutual: boolean };
     flushPush();
     setCredits(r.credits);
-    if (r.mutual) sfx.match(); else sfx.bip();
-    say(r.mutual ? t.match : t.matchesToast(0));
+    if (r.mutual) window.dispatchEvent(new Event('bb:match')); else sfx.bip();
+    if (!r.mutual) say(t.matchesToast(0));
     if (r.credits < 50) window.setTimeout(() => { say(t.lowCredits); window.dispatchEvent(new Event('bb:broke')); }, 1600);
     reload(); refreshStatus();
   };
@@ -494,8 +539,8 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
     if (error) { say(errMsg(error)); return; }
     const r = data as { credits: number; mutual: boolean };
     flushPush(); setCredits(r.credits);
-    if (r.mutual) sfx.match(); else sfx.bip();
-    say(r.mutual ? t.match : t.matchesToast(0));
+    if (r.mutual) window.dispatchEvent(new Event('bb:match')); else sfx.bip();
+    if (!r.mutual) say(t.matchesToast(0));
     if (r.credits < 50) window.setTimeout(() => { say(t.lowCredits); window.dispatchEvent(new Event('bb:broke')); }, 1600);
     load(); refresh();
   };
@@ -700,7 +745,7 @@ function Alarm({ n, credits, close, done, say }: { n: number; credits: number; c
     if (error) { say(errMsg(error)); return; }
     const r = data as { credits: number; matches: number };
     flushPush();
-    if (r.matches > 0) sfx.match(); else sfx.bip();
+    if (r.matches > 0) window.dispatchEvent(new Event('bb:match')); else sfx.bip();
     done(r.credits, t.matchesToast(r.matches));
   };
   return (
@@ -953,6 +998,30 @@ function Legal({ close }: { close: () => void }) {
     <div className="crop" style={{ alignItems: 'stretch', overflowY: 'auto' }}>
       <div className="hdr"><button className="round" aria-label={t.back} onClick={close}>{I.back}</button><h1 style={{ fontSize: 20 }}>{t.legal}</h1></div>
       {(isFr ? fr : en).map(([h, b]) => <div key={h}><b style={{ display: 'block', marginBottom: 4 }}>{h}</b><p style={{ textAlign: 'left', lineHeight: 1.55 }}>{b}</p></div>)}
+    </div>
+  );
+}
+
+function MatchMagic({ me, them, close, open }: { me: Person | null; them: Person; close: () => void; open: () => void }) {
+  useEffect(() => { sfx.match(); }, []);
+  const hearts = Array.from({ length: 26 }, (_, i) => i);
+  return (
+    <div className="magic" onClick={close}>
+      <div className="magic-burst" />
+      {hearts.map((i) => (
+        <span key={i} className="magic-h" style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 9) * 0.18}s`, fontSize: 14 + ((i * 7) % 22) }}>♥</span>
+      ))}
+      <div className="magic-pair" onClick={(e) => e.stopPropagation()}>
+        <div className="magic-a l">{me ? <Av p={me} size={118} sharp font={34} /> : null}</div>
+        <div className="magic-heart">{I.heart('#fff', 40)}</div>
+        <div className="magic-a r"><Av p={them} size={118} sharp font={34} /></div>
+      </div>
+      <h1 className="magic-t">{t.matchTitle}</h1>
+      <p className="magic-p">{t.matchText(them.name)}</p>
+      <div className="magic-acts" onClick={(e) => e.stopPropagation()}>
+        <button className="white" onClick={open}>{t.matchSee}</button>
+        <button className="link" style={{ color: '#FFE3E8' }} onClick={close}>{t.matchLater}</button>
+      </div>
     </div>
   );
 }

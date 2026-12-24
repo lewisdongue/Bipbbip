@@ -1,4 +1,4 @@
-const C = 'bipbbip-v3';
+const C = 'bipbbip-v4';
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(C).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png']).catch(() => {}))); });
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== C) await caches.delete(k);
@@ -18,7 +18,7 @@ self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
     await self.registration.showNotification(title, {
       body: d.body || '', icon: '/icon-192.png', badge: '/badge-96.png', tag: d.tag || 'bipbbip', renotify: true,
-      vibrate: d.kind === 'near' ? [300, 120, 300, 120, 600] : [200, 100, 200], requireInteraction: d.kind === 'near' || d.kind === 'match',
+      vibrate: d.kind === 'match' ? [40, 110, 70, 450, 40, 110, 70, 450, 40, 110, 70] : d.kind === 'near' ? [40, 110, 70, 450, 40, 110, 70, 450, 40, 110, 70] : [40, 110, 70, 450, 40, 110, 70], requireInteraction: d.kind === 'near' || d.kind === 'match',
       data: { url: d.url || '/' },
     });
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -30,7 +30,14 @@ self.addEventListener('notificationclick', (e) => {
   const url = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
   e.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of list) { if ('focus' in c) { await c.focus(); if ('navigate' in c) try { await c.navigate(url); } catch {} return; } }
+    for (const c of list) {
+      if ('focus' in c) {
+        await c.focus();
+        // the app opens the exact screen itself (no reload); navigate is the fallback
+        c.postMessage({ type: 'open', url });
+        return;
+      }
+    }
     await self.clients.openWindow(url);
   })());
 });
