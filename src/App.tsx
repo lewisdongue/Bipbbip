@@ -16,7 +16,9 @@ import { askPush, flushPush, pushState, syncPush, type PushState } from './push'
 type Near = { id: string; name: string; age: number; color: string; distance_m: number; bipped_by_me: boolean; minutes_ago: number; boosted: boolean; photo_v: number };
 type Rev = { id: string; name: string; age: number; color: string; mutual: boolean; photo_v: number };
 type Person = { id: string; name: string; age: number; color: string; photo_v: number; at?: string; n?: number; bipped_by_me?: boolean };
-type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null; free_bip?: boolean; photo_v?: number };
+type Conv = Person & { last_body: string | null; last_from: string | null; last_at: string | null; last_read: boolean; unread: number; matched_at: string; last_seen: string | null };
+type Msg = { id: number; from_id: string; to_id: string; body: string; created_at: string; read_at: string | null; pending?: boolean; key?: string };
+type Status = { unread?: number; credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null; free_bip?: boolean; photo_v?: number };
 try { const r = new URLSearchParams(location.search).get('ref'); if (r && /^[0-9a-f-]{36}$/.test(r)) localStorage.setItem('bb_ref', r); } catch { /* */ }
 
 type Tab = 'radar' | 'map' | 'bips' | 'recharge' | 'profile';
@@ -212,6 +214,9 @@ function Main() {
   const [warp, setWarp] = useState(() => { try { return !sessionStorage.getItem('bb_warp'); } catch { return false; } });
   const [magic, setMagic] = useState<Person | null>(null);
   const [me, setMe] = useState<Person | null>(null);
+  const [chat, setChat] = useState<Conv | null>(null);
+  const chatRef = useRef<string | null>(null); chatRef.current = chat?.id || null;
+  const wantChat = useRef(new URLSearchParams(location.search).get('chat'));
   const wantMatch = useRef(new URLSearchParams(location.search).get('match') === '1');
   const checkMatches = useCallback(async (force = false) => {
     const { data } = await supabase.rpc('my_matches');
@@ -234,6 +239,11 @@ function Main() {
   const watching = useRef(false);
 
   const say = useCallback((m: string) => { setToast(m); setTimeout(() => setToast(''), 2800); }, []);
+  const openChatId = async (id: string) => {
+    const { data } = await supabase.rpc('chat_list');
+    const c = ((data || []) as Conv[]).find((x) => x.id === id);
+    if (c) { setTab('bips'); setChat(c); }
+  };
   const refresh = useCallback(async () => {
     const { data } = await supabase.rpc('my_status');
     if (!data) return;
@@ -290,7 +300,7 @@ function Main() {
   useEffect(() => {
     void syncPush();
     const onMsg = (e: MessageEvent) => {
-      if (e.data?.type === 'bip-push') { if (e.data.kind === 'match') void checkMatches(true); else if (e.data.kind !== 'near') sfx.incoming(); refresh(); loadNear(); }
+      if (e.data?.type === 'bip-push') { if (e.data.kind === 'match') void checkMatches(true); else if (e.data.kind !== 'near' && e.data.kind !== 'msg') sfx.incoming(); refresh(); if (e.data.kind !== 'msg') loadNear(); }
       if (e.data?.type === 'open') {
         // tapped a notification while the app was open: go to the exact screen
         try {
@@ -298,6 +308,7 @@ function Main() {
           const tb = q.get('tab');
           if (tb === 'bips' || tb === 'map' || tb === 'radar') setTab(tb as Tab);
           if (q.get('match') === '1') void checkMatches(true);
+          const cid = q.get('chat'); if (cid) void openChatId(cid);
           refresh(); loadNear();
         } catch { /* */ }
       }
@@ -348,6 +359,28 @@ function Main() {
     return () => clearInterval(id);
   }, [loc, refresh, loadNear]);
 
+  useEffect(() => {
+    const f = (e: Event) => { const c = (e as CustomEvent<Conv>).detail; if (c) { setChat(c); sfx.tap(); } };
+    window.addEventListener('bb:chat', f); return () => window.removeEventListener('bb:chat', f);
+  }, []);
+  useEffect(() => {
+    if (!me?.id) return;
+    const ch = supabase.channel('inbox-' + me.id)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `to_id=eq.${me.id}` }, (pl) => {
+        const m = pl.new as Msg;
+        window.dispatchEvent(new CustomEvent('bb:msg', { detail: m }));
+        if (chatRef.current !== m.from_id) { sfx.incoming(); refresh(); window.dispatchEvent(new Event('bb:convs')); }
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages', filter: `from_id=eq.${me.id}` }, (pl) => {
+        window.dispatchEvent(new CustomEvent('bb:msgread', { detail: pl.new as Msg }));
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(ch); };
+  }, [me?.id, refresh]);
+  useEffect(() => {
+    const id = wantChat.current; if (!id || !me?.id) return; wantChat.current = null;
+    void openChatId(id);
+  }, [me?.id]);
   if (!status) return <div className="center"><div className="spin" /></div>;
   if (!status.has_profile) return <Onboard done={refresh} />;
   if (!status.photo_v) return <PhotoStep done={refresh} />;
@@ -383,15 +416,16 @@ function Main() {
           {([['bips', I.heart('currentColor', 24)], ['profile', I.user]] as [Tab, JSX.Element][]).map(([k, ic]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {ic}{t[k]}
-              {k === 'bips' && status.bipped_me > 0 && <span className="badge">{status.bipped_me}</span>}
+              {k === 'bips' && status.bipped_me + (status.unread || 0) > 0 && <span className="badge">{status.bipped_me + (status.unread || 0)}</span>}
             </button>
           ))}
         </nav>
       )}
       {alarm && <Alarm n={status.close_admirers} credits={status.credits} close={() => setAlarm(false)}
         done={(c, msg) => { setCredits(c); setAlarm(false); setTab('bips'); refresh(); if (msg) say(msg); }} say={say} />}
+      {chat && me && <Chat me={me} them={chat} close={() => { setChat(null); refresh(); window.dispatchEvent(new Event('bb:convs')); }} say={say} />}
       {toast && <div className="toast">{toast}</div>}
-      {magic && !warp && <MatchMagic me={me} them={magic} close={() => setMagic(null)} open={() => { setMagic(null); setTab('bips'); }} />}
+      {magic && !warp && <MatchMagic me={me} them={magic} close={() => setMagic(null)} open={() => { const m = magic; setMagic(null); setTab('bips'); if (m) void openChatId(m.id); }} />}
       {warp && <Warp onDone={() => { try { sessionStorage.setItem('bb_warp', '1'); } catch { /* */ } setWarp(false); }} />}
     </>
   );
@@ -512,18 +546,19 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
 
 function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status; refresh: () => void; say: (m: string) => void; setCredits: (c: number) => void; goRecharge: () => void }) {
   const [list, setList] = useState<Rev[]>([]);
-  const [matches, setMatches] = useState<Person[]>([]);
+  const [matches, setMatches] = useState<Conv[]>([]);
   const [crossed, setCrossed] = useState<Person[]>([]);
   const [top, setTop] = useState<Person[]>([]);
   const [busy, setBusy] = useState('');
   const load = useCallback(async () => {
-    const [r, m, c, w] = await Promise.all([supabase.rpc('my_revealed'), supabase.rpc('my_matches'), supabase.rpc('my_crossings', { p_days: 1 }), supabase.rpc('top_week')]);
+    const [r, m, c, w] = await Promise.all([supabase.rpc('my_revealed'), supabase.rpc('chat_list'), supabase.rpc('my_crossings', { p_days: 1 }), supabase.rpc('top_week')]);
     if (r.data) setList(r.data as Rev[]);
-    if (m.data) setMatches(m.data as Person[]);
+    if (m.data) setMatches(m.data as Conv[]);
     if (c.data) setCrossed((c.data as Person[]).sort((x, y) => String(y.at).localeCompare(String(x.at))));
     if (w.data) setTop(w.data as Person[]);
   }, []);
-  useEffect(() => { load(); }, [load, status.bipped_me]);
+  useEffect(() => { load(); }, [load, status.bipped_me, status.unread]);
+  useEffect(() => { const f = () => void load(); window.addEventListener('bb:convs', f); return () => window.removeEventListener('bb:convs', f); }, [load]);
   const reveal = async () => {
     if (status.credits < 20) { say(t.notEnough); goRecharge(); return; }
     setBusy('reveal');
@@ -544,7 +579,6 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
     if (r.credits < 50) window.setTimeout(() => { say(t.lowCredits); window.dispatchEvent(new Event('bb:broke')); }, 1600);
     load(); refresh();
   };
-  const block = async (p: { id: string }) => { await supabase.rpc('block_user', { p_id: p.id }); say(t.blocked); load(); };
   const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString(isFr ? 'fr-FR' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : '');
   const bipLabel = t.bip;
   const matchIds = new Set(matches.map((m) => m.id));
@@ -568,13 +602,20 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
           </div>
         ))}
         {matches.length > 0 && <div className="label">{t.matchesTitle}</div>}
-        {matches.map((p) => (
-          <div className="row" key={'m' + p.id}>
-            <Av p={p} sharp />
-            <div className="tx"><b>{p.name}, {p.age}</b><span>{t.mutual}</span></div>
-            <button className="bip done" onClick={() => block(p)}>{t.block}</button>
-          </div>
-        ))}
+        {matches.length > 0 && <div className="convs">{matches.map((c) => (
+          <button className={'conv' + (c.unread ? ' unread' : '')} key={'m' + c.id} onClick={() => window.dispatchEvent(new CustomEvent('bb:chat', { detail: c }))}>
+            <div className="conv-av"><Av p={c} size={54} sharp font={18} />{online(c.last_seen) && <i className="dot" />}</div>
+            <div className="conv-tx">
+              <div className="conv-top"><b>{c.name}</b><span className="conv-time">{when(c.last_at || c.matched_at)}</span></div>
+              <div className="conv-bot">
+                <span className={'conv-last' + (c.last_body ? '' : ' new')}>
+                  {c.last_body ? <>{c.last_from !== c.id && <Ticks read={c.last_read} />}{c.last_body}</> : t.chatNewMatch}
+                </span>
+                {c.unread > 0 && <span className="conv-badge">{c.unread}</span>}
+              </div>
+            </div>
+          </button>
+        ))}</div>}
         {list.length === 0 && matches.length === 0 && status.bipped_me === 0 && <div className="empty">{t.nobodyYet}</div>}
 
         <div className="label" style={{ marginTop: 8 }}>{t.crossedTitle}</div>
@@ -1045,5 +1086,193 @@ function DemoButton({ small }: { small?: boolean }) {
         </div>
       )}
     </>
+  );
+}
+
+/* ---------------- Messages (Telegram-style) ---------------- */
+const online = (iso?: string | null) => !!iso && Date.now() - new Date(iso).getTime() < 3 * 60 * 1000;
+const loc_ = isFr ? 'fr-FR' : 'en-US';
+function when(iso?: string | null) {
+  if (!iso) return '';
+  const d = new Date(iso); const now = new Date();
+  const days = Math.floor((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86400000);
+  if (days === 0) return d.toLocaleTimeString(loc_, { hour: '2-digit', minute: '2-digit' });
+  if (days === 1) return t.chatYesterday;
+  if (days < 7) return d.toLocaleDateString(loc_, { weekday: 'short' });
+  return d.toLocaleDateString(loc_, { day: '2-digit', month: '2-digit' });
+}
+function dayLabel(iso: string) {
+  const d = new Date(iso); const now = new Date();
+  const days = Math.floor((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86400000);
+  if (days === 0) return t.chatToday; if (days === 1) return t.chatYesterday;
+  return d.toLocaleDateString(loc_, { day: 'numeric', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+}
+function seenLabel(iso?: string | null) {
+  if (!iso) return t.chatSeenLong;
+  if (online(iso)) return t.chatOnline;
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 60) return t.chatSeenMin(m);
+  const d = new Date(iso); const days = Math.floor((new Date(new Date().toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86400000);
+  const hm = d.toLocaleTimeString(loc_, { hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return t.chatSeenAt(hm); if (days === 1) return t.chatSeenYest(hm);
+  return t.chatSeenLong;
+}
+function Ticks({ read, pending }: { read: boolean; pending?: boolean }) {
+  if (pending) return <svg className="tick pend" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>;
+  return (
+    <svg className={'tick' + (read ? ' read' : '')} width="18" height="12" viewBox="0 0 26 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1.5 8.5 6 13 15 3" />{read && <path d="M10.5 12.2 11.5 13 20.5 3" />}
+    </svg>
+  );
+}
+
+function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => void; say: (m: string) => void }) {
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [more, setMore] = useState(true);
+  const [text, setText] = useState('');
+  const [typing, setTyping] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [report, setReport] = useState(false);
+  const [seen, setSeen] = useState(them.last_seen);
+  const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const chan = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const lastTyping = useRef(0);
+  const typingTimer = useRef(0);
+  const atBottom = useRef(true);
+  const pair = [me.id, them.id].sort().join('_');
+
+  const toBottom = (smooth = false) => requestAnimationFrame(() => { const el = list.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); });
+  const markRead = useCallback(() => { void supabase.rpc('mark_read', { p_from: them.id }); }, [them.id]);
+
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc('chat_messages', { p_with: them.id }).then(({ data }) => {
+      if (!live) return; const m = (data || []) as Msg[]; setMsgs(m); setMore(m.length >= 60); setLoaded(true); toBottom();
+    });
+    markRead();
+    const onMsg = (e: Event) => {
+      const m = (e as CustomEvent<Msg>).detail; if (m.from_id !== them.id) return;
+      setMsgs((x) => (x.some((y) => y.id === m.id) ? x : [...x, m])); setTyping(false); sfx.tab(); markRead(); setSeen(new Date().toISOString());
+      if (atBottom.current) toBottom(true);
+    };
+    const onRead = (e: Event) => { const m = (e as CustomEvent<Msg>).detail; if (m.to_id !== them.id) return; setMsgs((x) => x.map((y) => (y.id === m.id ? { ...y, read_at: m.read_at } : y))); };
+    window.addEventListener('bb:msg', onMsg); window.addEventListener('bb:msgread', onRead);
+    const ch = supabase.channel('chat-' + pair, { config: { broadcast: { self: false } } })
+      .on('broadcast', { event: 'typing' }, (pl) => {
+        if (pl.payload?.from !== them.id) return;
+        setTyping(true); setSeen(new Date().toISOString()); window.clearTimeout(typingTimer.current); typingTimer.current = window.setTimeout(() => setTyping(false), 3500);
+      })
+      .subscribe();
+    chan.current = ch;
+    const onVis = () => { if (document.visibilityState === 'visible') markRead(); };
+    document.addEventListener('visibilitychange', onVis);
+    history.pushState({ bbChat: 1 }, '');
+    const onPop = () => close();
+    window.addEventListener('popstate', onPop);
+    return () => {
+      live = false; window.removeEventListener('bb:msg', onMsg); window.removeEventListener('bb:msgread', onRead);
+      document.removeEventListener('visibilitychange', onVis); window.removeEventListener('popstate', onPop); void supabase.removeChannel(ch);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [them.id]);
+
+  const older = async () => {
+    if (!more || !msgs.length) return;
+    const el = list.current; const h = el?.scrollHeight || 0;
+    const { data } = await supabase.rpc('chat_messages', { p_with: them.id, p_before: msgs[0].id });
+    const m = (data || []) as Msg[]; setMore(m.length >= 60);
+    if (m.length) { setMsgs((x) => [...m, ...x]); requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - h; }); }
+  };
+  const onScroll = () => {
+    const el = list.current; if (!el) return;
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (el.scrollTop < 60) void older();
+  };
+  const onType = (v: string) => {
+    setText(v);
+    const el = input.current; if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 132) + 'px'; }
+    if (v && Date.now() - lastTyping.current > 2200) { lastTyping.current = Date.now(); void chan.current?.send({ type: 'broadcast', event: 'typing', payload: { from: me.id } }); }
+  };
+  const send = async (body?: string) => {
+    const b = (body ?? text).trim(); if (!b) return;
+    const key = 'k' + Date.now() + Math.random();
+    const tmp: Msg = { id: Number.MAX_SAFE_INTEGER - Date.now(), key, from_id: me.id, to_id: them.id, body: b, created_at: new Date().toISOString(), read_at: null, pending: true };
+    setMsgs((x) => [...x, tmp]); if (body === undefined) onType(''); sfx.tap(); toBottom(true);
+    input.current?.focus();
+    const { data, error } = await supabase.rpc('send_message', { p_to: them.id, p_body: b });
+    if (error) { setMsgs((x) => x.filter((y) => y.key !== key)); say(errMsg(error)); return; }
+    const m = data as Msg;
+    setMsgs((x) => x.map((y) => (y.key === key ? m : y)).filter((y, i, a) => a.findIndex((z) => z.id === y.id) === i));
+    flushPush();
+  };
+  const block = async () => { setMenu(false); await supabase.rpc('block_user', { p_id: them.id }); say(t.blocked); close(); };
+
+  // group: date separators + tails on the last bubble of a run
+  const rows: JSX.Element[] = [];
+  let lastDay = '';
+  msgs.forEach((m, i) => {
+    const day = new Date(m.created_at).toDateString();
+    if (day !== lastDay) { lastDay = day; rows.push(<div className="ch-day" key={'d' + day}><span>{dayLabel(m.created_at)}</span></div>); }
+    const mine = m.from_id === me.id; const nx = msgs[i + 1];
+    const tail = !nx || nx.from_id !== m.from_id || new Date(nx.created_at).toDateString() !== day || new Date(nx.created_at).getTime() - new Date(m.created_at).getTime() > 5 * 60000;
+    const pv = msgs[i - 1]; const first = !pv || pv.from_id !== m.from_id || new Date(pv.created_at).toDateString() !== day;
+    const emoji = /^(\p{Extended_Pictographic}|\u200d|\ufe0f|\s){1,8}$/u.test(m.body) && [...m.body].length <= 6;
+    rows.push(
+      <div className={'ch-row' + (mine ? ' me' : '') + (first ? ' first' : '')} key={m.key || m.id}>
+        <div className={'ch-b' + (tail ? ' tail' : '') + (emoji ? ' emoji' : '') + (m.pending ? ' pend' : '')}>
+          <span className="ch-t">{m.body}</span>
+          <span className="ch-meta">{new Date(m.created_at).toLocaleTimeString(loc_, { hour: '2-digit', minute: '2-digit' })}{mine && <Ticks read={!!m.read_at} pending={m.pending} />}</span>
+        </div>
+      </div>,
+    );
+  });
+  const status = typing ? t.chatTyping : seenLabel(seen);
+
+  return (
+    <div className="chat">
+      <header className="ch-head">
+        <button className="ch-back" onClick={() => history.back()} aria-label={t.closeL}>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m15 5-7 7 7 7" /></svg>
+        </button>
+        <div className="ch-who">
+          <div className="conv-av"><Av p={them} size={40} sharp font={15} />{(typing || online(seen)) && <i className="dot" />}</div>
+          <div className="ch-name"><b>{them.name}</b><span className={typing || online(seen) ? 'on' : ''}>{status}{typing && <i className="ch-dots"><i /><i /><i /></i>}</span></div>
+        </div>
+        <button className="ch-more" onClick={() => setMenu((v) => !v)} aria-label="menu">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="19" r="2" /></svg>
+        </button>
+        {menu && (
+          <div className="ch-menu" onClick={() => setMenu(false)}>
+            <div className="ch-pop" onClick={(e) => e.stopPropagation()}>
+              <button onClick={() => { setMenu(false); setReport(true); }}>{t.report}</button>
+              <button className="danger" onClick={block}>{t.block}</button>
+            </div>
+          </div>
+        )}
+      </header>
+      <div className="ch-list" ref={list} onScroll={onScroll}>
+        <div className="ch-pad" />
+        {loaded && msgs.length === 0 && (
+          <div className="ch-empty">
+            <div className="ch-empty-av"><Av p={me} size={74} sharp font={24} /><span className="ch-empty-h">{I.heart('#fff', 22)}</span><Av p={them} size={74} sharp font={24} /></div>
+            <b>{t.chatEmptyTitle(them.name)}</b>
+            <span>{t.chatEmptyText}</span>
+            <div className="ch-ice">{t.chatIce.map((q: string) => <button key={q} onClick={() => void send(q)}>{q}</button>)}</div>
+          </div>
+        )}
+        {rows}
+      </div>
+      <div className="ch-bar">
+        <textarea ref={input} rows={1} value={text} placeholder={t.chatPlaceholder} maxLength={2000}
+          onChange={(e) => onType(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); void send(); } }} />
+        <button className={'ch-send' + (text.trim() ? ' on' : '')} disabled={!text.trim()} onMouseDown={(e) => e.preventDefault()} onClick={() => void send()} aria-label={t.chatSend}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21.8 12 3.4 3.6l-.1 6.5L16 12 3.3 13.9z" /></svg>
+        </button>
+      </div>
+      {report && <ReportSheet p={them} close={() => setReport(false)} done={(m) => { setReport(false); say(m); close(); }} />}
+    </div>
   );
 }
