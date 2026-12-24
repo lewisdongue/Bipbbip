@@ -551,7 +551,7 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
   const waiting = list.filter((p) => !matchIds.has(p.id));
   return (
     <>
-      <div className="headline"><h1>{t.whoBipped}</h1></div>
+      <div className="headline"><h1>{t.whoBipped}</h1><DemoButton small /></div>
       {status.bipped_me > 0 && (
         <button className="banner" style={{ marginTop: 16 }} disabled={!!busy} onClick={reveal}>
           <div className="ic">{I.heart()}</div>
@@ -832,6 +832,7 @@ function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status
         <div className="tx"><b>{t.langRow}</b></div>
         <LangSwitch />
       </div>
+      <DemoButton />
       {ios && <div className="empty">{t.installIos}</div>}
       <p className="note" style={{ margin: '6px 0 10px' }}>{t.privacy}</p>
       <button className="link" style={{ color: 'var(--muted)', fontSize: 13 }} onClick={() => setLegal(true)}>{t.legal}</button>
@@ -1023,5 +1024,26 @@ function MatchMagic({ me, them, close, open }: { me: Person | null; them: Person
         <button className="link" style={{ color: '#FFE3E8' }} onClick={close}>{t.matchLater}</button>
       </div>
     </div>
+  );
+}
+
+function DemoButton({ small }: { small?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {small
+        ? <button className="demo-pill" onClick={() => setOpen(true)}><span className="demo-play" />{t.demoShort}</button>
+        : <button className="row demo-row" onClick={() => setOpen(true)}>
+            <div className="demo-thumb"><img src="/demo-poster.jpg" alt="" /><span className="demo-play" /></div>
+            <div className="tx"><b>{t.demoTitle}</b><span>{t.demoSub}</span></div>
+          </button>}
+      {open && (
+        <div className="demo-sheet" onClick={() => setOpen(false)}>
+          <video src={isFr ? '/demo-fr.mp4' : '/demo-en.mp4'} poster="/demo-poster.jpg" autoPlay playsInline controls
+            onClick={(e) => e.stopPropagation()} onEnded={() => setTimeout(() => setOpen(false), 600)} />
+          <button className="demo-x" aria-label={t.closeL} onClick={() => setOpen(false)}>×</button>
+        </div>
+      )}
+    </>
   );
 }
