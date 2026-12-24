@@ -281,3 +281,19 @@ p { margin: 0; }
 @keyframes mkp { 50% { transform: translate(-50%, -50%) scale(1.08); } }
 .mk-me span { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--yellow); color: var(--ink); font-weight: 800; font-size: 12px; box-shadow: 0 0 0 6px rgba(255,197,61,.25); }
 .nav button { min-width: 56px; }
+.av { overflow: hidden; position: relative; }
+.av img, .dot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.dot { overflow: visible; }
+.tops { display: grid; grid-auto-flow: column; grid-auto-columns: 104px; gap: 10px; overflow-x: auto; padding-bottom: 4px; margin: 0 -20px; padding-left: 20px; padding-right: 20px; scrollbar-width: none; }
+.tops::-webkit-scrollbar { display: none; }
+.topc { position: relative; background: var(--s1); border-radius: 18px; padding: 14px 8px 12px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.topc b { font-size: 14px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topc > span:last-child { font-size: 12px; color: var(--yellow); font-weight: 600; }
+.topr { position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--coral); color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; z-index: 1; }
+.ph-demo { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 18px 0 6px; }
+.ph-blur, .ph-sharp { width: 112px; height: 112px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #6b4a3a, #2b1e1a); position: relative; }
+.ph-face { position: absolute; left: 28%; top: 18%; width: 44%; height: 50%; border-radius: 50% 50% 45% 45%; background: #a8735a; box-shadow: 0 46px 0 22px #3b3a6a; }
+.ph-blur .ph-face { filter: blur(4px); }
+.ph-blur { filter: saturate(.95); }
+.ph-arrow { font-size: 22px; color: var(--muted); }
+.ph-note { color: var(--muted); font-size: 14px; line-height: 1.5; text-align: center; }

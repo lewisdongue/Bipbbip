@@ -63,6 +63,23 @@ const fr = {
   installIos: 'Sur iPhone : touche Partager puis « Sur l’écran d’accueil ».',
   error: 'Oups, réessaie.',
   welcome: '300 crédits offerts pour commencer',
+  photoTitle: 'Ta photo de profil',
+  photoNote: 'Mets une vraie photo de toi, où ton visage est bien visible : elle est floutée pour les autres jusqu’au match.',
+  photoSelfie: 'Prendre un selfie',
+  photoGallery: 'Choisir dans la galerie',
+  photoUploading: 'Envoi de ta photo…',
+  photoChange: 'Changer ma photo',
+  photoErr: 'La photo n’a pas pu être envoyée. Réessaie.',
+  crossedTitle: 'Croisés aujourd’hui',
+  crossedEmpty: 'Personne croisé aujourd’hui pour l’instant. Sors un peu : chaque personne que tu croises à moins de 50 m apparaît ici.',
+  crossedAt: (h: string) => `croisé à ${h}`,
+  topTitle: 'Coups de cœur de la semaine',
+  topSub: 'Les plus bippés autour de toi',
+  topBips: (n: number): string => `${n} bip${n > 1 ? 's' : ''}`,
+  matchesTitle: 'Tes matchs',
+  freeBip: 'Gratuit',
+  freeBipToast: 'Bip gratuit du jour envoyé !',
+  freeBipBanner: 'Ton bip gratuit du jour est disponible',
   map: 'Carte',
   mapActive: 'personnes actives sur la carte',
   mapMe: 'Ma position',
@@ -163,6 +180,23 @@ const en: Dict = {
   installIos: 'On iPhone: tap Share, then “Add to Home Screen”.',
   error: 'Oops, try again.',
   welcome: '300 free credits to start',
+  photoTitle: 'Your profile photo',
+  photoNote: 'Use a real photo of you with your face clearly visible: others see it blurred until you match.',
+  photoSelfie: 'Take a selfie',
+  photoGallery: 'Choose from gallery',
+  photoUploading: 'Uploading your photo…',
+  photoChange: 'Change my photo',
+  photoErr: 'The photo could not be uploaded. Try again.',
+  crossedTitle: 'Crossed today',
+  crossedEmpty: 'Nobody crossed yet today. Go out a little: everyone you pass within 50 m shows up here.',
+  crossedAt: (h: string) => `crossed at ${h}`,
+  topTitle: 'Crushes of the week',
+  topSub: 'Most bipped around you',
+  topBips: (n: number): string => `${n} bip${n > 1 ? 's' : ''}`,
+  matchesTitle: 'Your matches',
+  freeBip: 'Free',
+  freeBipToast: 'Free bip of the day sent!',
+  freeBipBanner: 'Your free bip of the day is available',
   map: 'Map',
   mapActive: 'people active on the map',
   mapMe: 'My location',
@@ -197,6 +231,12 @@ const en: Dict = {
   phonePh: '6XX XX XX XX',
   privacy: 'Your exact location is never shown: others only see an approximate distance.',
 };
-export const isFr = (navigator.language || 'fr').toLowerCase().startsWith('fr');
+const langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en']).map((l) => l.toLowerCase());
+const first = langs.find((l) => l.startsWith('fr') || l.startsWith('en'));
+export const isFr = first ? first.startsWith('fr') : false;
 export const t: Dict = isFr ? fr : en;
+try {
+  document.documentElement.lang = isFr ? 'fr' : 'en';
+  document.title = isFr ? 'Bipbbip – Sache qui pense à toi, juste à côté' : 'Bipbbip – Know who’s thinking of you, right nearby';
+} catch { /* */ }
 export const fmt = (n: number) => n.toLocaleString(t === fr ? 'fr-FR' : 'en-US').replace(/\u202f/g, ' ');

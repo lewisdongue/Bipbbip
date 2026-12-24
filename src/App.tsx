@@ -6,11 +6,13 @@ import InstallSheet from './InstallSheet';
 import { lazy, Suspense } from 'react';
 const MapView = lazy(() => import('./MapView'));
 import { consumeInstallParam, needsWall, openInstallSheet, openInstallWall, useInstallSheet } from './install';
+import { blurUrl, sharpUrl, uploadPhoto } from './photo';
 import { askPush, flushPush, pushState, syncPush, type PushState } from './push';
 
-type Near = { id: string; name: string; age: number; color: string; distance_m: number; bipped_by_me: boolean; minutes_ago: number; boosted: boolean };
-type Rev = { id: string; name: string; age: number; color: string; mutual: boolean };
-type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null };
+type Near = { id: string; name: string; age: number; color: string; distance_m: number; bipped_by_me: boolean; minutes_ago: number; boosted: boolean; photo_v: number };
+type Rev = { id: string; name: string; age: number; color: string; mutual: boolean; photo_v: number };
+type Person = { id: string; name: string; age: number; color: string; photo_v: number; at?: string; n?: number; bipped_by_me?: boolean };
+type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null; free_bip?: boolean; photo_v?: number };
 type Tab = 'radar' | 'map' | 'bips' | 'recharge' | 'profile';
 
 const Logo = ({ s }: { s?: number }) => <span className="logo" style={s ? { fontSize: s } : undefined}><img src="/logo-128.png" alt="" /><span>Bip<i>bb</i>ip</span></span>;
@@ -89,14 +91,14 @@ function Landing() {
   );
 }
 
-function MiniRadar({ people, side }: { people: { k: string; l: string; c: string; x: number; y: number; s: number; on?: boolean }[]; side?: JSX.Element }) {
+function MiniRadar({ people, side }: { people: { k: string; l: string; c: string; x: number; y: number; s: number; on?: boolean; img?: string }[]; side?: JSX.Element }) {
   return (
     <div className={'radar' + (side ? ' withside' : '')}>
       {side}
       <div className="c c1" /><div className="c c2" /><div className="c c3" /><div className="c pulse" />
       {people.map((p) => (
         <div key={p.k} className={'dot' + (p.on ? ' on' : '') + (p.l === '?' ? ' q' : '')}
-          style={{ left: `calc(50% + ${p.x}px)`, top: `calc(50% + ${p.y}px)`, width: p.s, height: p.s, fontSize: p.s > 40 ? 14 : p.s > 32 ? 13 : 12, background: p.l === '?' ? undefined : p.c }}>{p.l}</div>
+          style={{ left: `calc(50% + ${p.x}px)`, top: `calc(50% + ${p.y}px)`, width: p.s, height: p.s, fontSize: p.s > 40 ? 14 : p.s > 32 ? 13 : 12, background: p.l === '?' ? undefined : p.c }}>{p.img ? <img src={p.img} alt="" /> : p.l}</div>
       ))}
       <div className="me">{t.you}</div>
     </div>
@@ -150,6 +152,24 @@ function HowItWorks() {
   );
 }
 
+/** Photo avatar: lightly blurred for everyone; sharp for yourself, your matches and people you revealed. */
+function Av({ p, size = 40, sharp = false, font = 14 }: { p: { id: string; name: string; color: string; photo_v: number }; size?: number; sharp?: boolean; font?: number }) {
+  const [src, setSrc] = useState(sharp ? '' : blurUrl(p.id, p.photo_v));
+  useEffect(() => {
+    if (!p.photo_v) { setSrc(''); return; }
+    if (!sharp) { setSrc(blurUrl(p.id, p.photo_v)); return; }
+    let live = true;
+    setSrc(blurUrl(p.id, p.photo_v));
+    sharpUrl(p.id, p.photo_v).then((u) => { if (live && u) setSrc(u); });
+    return () => { live = false; };
+  }, [p.id, p.photo_v, sharp]);
+  return (
+    <div className="av" style={{ background: p.color, width: size, height: size, fontSize: font }}>
+      {src ? <img src={src} alt="" loading="lazy" /> : ini(p.name)}
+    </div>
+  );
+}
+
 const DEMO = [
   { k: 'a', l: 'AM', c: '#7C5CFF', x: -82, y: -78, s: 42 }, { k: 'b', l: 'KE', c: '#12805C', x: 76, y: -52, s: 38 },
   { k: 'c', l: 'SN', c: '#C2541A', x: -107, y: 69, s: 36 }, { k: 'd', l: 'JB', c: '#2F80ED', x: 63, y: 87, s: 44 },
@@ -185,7 +205,7 @@ function Welcome() {
 
 function Main() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get('tab') === 'bips' ? 'bips' : 'radar'));
+  const [tab, setTab] = useState<Tab>(() => { const q = new URLSearchParams(location.search).get('tab'); return q === 'bips' || q === 'map' ? q : 'radar'; });
   const [notif, setNotif] = useState<PushState>(() => pushState());
   const [askNotif, setAskNotif] = useState(false);
   const [near, setNear] = useState<Near[]>([]);
@@ -261,6 +281,7 @@ function Main() {
 
   if (!status) return <div className="center"><div className="spin" /></div>;
   if (!status.has_profile) return <Onboard done={refresh} />;
+  if (!status.photo_v) return <PhotoStep done={refresh} />;
   if (askNotif) return <NotifStep done={(st) => { try { localStorage.setItem('bb_notif_asked', String(Date.now())); } catch { /* */ } setNotif(st); setAskNotif(false); }} />;
 
   const setCredits = (c: number) => setStatus((s) => (s ? { ...s, credits: c } : s));
@@ -274,7 +295,7 @@ function Main() {
   return (
     <>
       <div className="screen">
-        {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} /></>}
+        {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} refreshStatus={refresh} /></>}
         {tab === 'map' && <Suspense fallback={<div className="center"><div className="spin" /></div>}><MapView me={pos} goRadar={() => setTab('radar')} /></Suspense>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
@@ -332,8 +353,8 @@ function Onboard({ done }: { done: () => void }) {
   );
 }
 
-function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goBips, goRecharge }: {
-  near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
+function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goBips, goRecharge, refreshStatus }: {
+  refreshStatus: () => void; near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
 }) {
   const [busy, setBusy] = useState('');
   const bip = async (p: Near) => {
@@ -341,12 +362,12 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
     const { data, error } = await supabase.rpc('send_bip', { p_to: p.id });
     setBusy('');
     if (error) { say(errMsg(error)); return; }
-    const r = data as { credits: number; mutual: boolean };
+    const r = data as { credits: number; mutual: boolean; free?: boolean };
     flushPush();
     setCredits(r.credits);
-    say(r.mutual ? t.match : t.matchesToast(0));
+    say(r.mutual ? t.match : r.free ? t.freeBipToast : t.matchesToast(0));
     navigator.vibrate?.(r.mutual ? [100, 60, 100] : 40);
-    reload();
+    reload(); refreshStatus();
   };
   const shown = near.slice(0, 10);
   const off = shown.length ? hash(shown[0].id) % 360 : 0;
@@ -354,7 +375,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
     const ang = ((off + (i * 360) / Math.max(shown.length, 5) + (hash(p.id) % 18)) * Math.PI) / 180;
     const r = 62 + Math.min(1, p.distance_m / 300) * 56 - (i % 2) * 6;
     const s = p.distance_m < 50 ? 44 : p.distance_m < 150 ? 40 : 34;
-    return { k: p.id, l: ini(p.name), c: p.color, x: Math.round(r * Math.cos(ang)), y: Math.round(r * Math.sin(ang)), s, on: p.bipped_by_me };
+    return { k: p.id, l: ini(p.name), c: p.color, x: Math.round(r * Math.cos(ang)), y: Math.round(r * Math.sin(ang)), s, on: p.bipped_by_me, img: blurUrl(p.id, p.photo_v) };
   });
   return (
     <>
@@ -380,9 +401,9 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
             {near.length === 0 && <div className="empty">{t.noOne}</div>}
             {near.map((p) => (
               <div className="row" key={p.id}>
-                <div className="av" style={{ background: p.color }}>{ini(p.name)}</div>
+                <Av p={p} />
                 <div className="tx"><b>{p.name}, {p.age}{p.boosted && <span className="tag">TOP</span>}</b><span>{t.away(p.distance_m)} · {p.minutes_ago < 3 ? t.online : t.minAgo(p.minutes_ago)}</span></div>
-                <button className={'bip' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : t.bip}</button>
+                <button className={'bip' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : status.free_bip ? `${t.bip} · ${t.freeBip}` : t.bip}</button>
               </div>
             ))}
           </div>
@@ -394,45 +415,139 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
 
 function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status; refresh: () => void; say: (m: string) => void; setCredits: (c: number) => void; goRecharge: () => void }) {
   const [list, setList] = useState<Rev[]>([]);
-  const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => { const { data } = await supabase.rpc('my_revealed'); if (data) setList(data as Rev[]); }, []);
+  const [matches, setMatches] = useState<Person[]>([]);
+  const [crossed, setCrossed] = useState<Person[]>([]);
+  const [top, setTop] = useState<Person[]>([]);
+  const [busy, setBusy] = useState('');
+  const load = useCallback(async () => {
+    const [r, m, c, w] = await Promise.all([supabase.rpc('my_revealed'), supabase.rpc('my_matches'), supabase.rpc('my_crossings', { p_days: 1 }), supabase.rpc('top_week')]);
+    if (r.data) setList(r.data as Rev[]);
+    if (m.data) setMatches(m.data as Person[]);
+    if (c.data) setCrossed((c.data as Person[]).sort((x, y) => String(y.at).localeCompare(String(x.at))));
+    if (w.data) setTop(w.data as Person[]);
+  }, []);
   useEffect(() => { load(); }, [load, status.bipped_me]);
   const reveal = async () => {
     if (status.credits < 20) { say(t.notEnough); goRecharge(); return; }
-    setBusy(true);
+    setBusy('reveal');
     const { error } = await supabase.rpc('reveal_bippers', { p_close_only: false });
-    setBusy(false);
+    setBusy('');
     if (error) { say(errMsg(error)); return; }
     setCredits(status.credits - 20); load(); refresh();
   };
-  const bipBack = async (p: Rev) => {
+  const bip = async (p: { id: string }) => {
+    setBusy(p.id);
     const { data, error } = await supabase.rpc('send_bip', { p_to: p.id });
+    setBusy('');
     if (error) { say(errMsg(error)); return; }
-    flushPush(); setCredits((data as { credits: number }).credits); say(t.match); navigator.vibrate?.([100, 60, 100]); load();
+    const r = data as { credits: number; mutual: boolean; free?: boolean };
+    flushPush(); setCredits(r.credits);
+    say(r.mutual ? t.match : r.free ? t.freeBipToast : t.matchesToast(0));
+    navigator.vibrate?.(r.mutual ? [100, 60, 100] : 40);
+    load(); refresh();
   };
-  const block = async (p: Rev) => { await supabase.rpc('block_user', { p_id: p.id }); say(t.blocked); load(); };
+  const block = async (p: { id: string }) => { await supabase.rpc('block_user', { p_id: p.id }); say(t.blocked); load(); };
+  const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString(isFr ? 'fr-FR' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : '');
+  const bipLabel = status.free_bip ? `${t.bip} · ${t.freeBip}` : t.bip;
+  const matchIds = new Set(matches.map((m) => m.id));
+  const waiting = list.filter((p) => !matchIds.has(p.id));
   return (
     <>
       <div className="headline"><h1>{t.whoBipped}</h1></div>
       {status.bipped_me > 0 && (
-        <button className="banner" style={{ marginTop: 16 }} disabled={busy} onClick={reveal}>
+        <button className="banner" style={{ marginTop: 16 }} disabled={!!busy} onClick={reveal}>
           <div className="ic">{I.heart()}</div>
           <div className="tx"><b>{t.bippedYou(status.bipped_me)}</b><span>{t.seeWho}</span></div>
           {I.chev}
         </button>
       )}
       <div className="list">
-        {list.length === 0 && status.bipped_me === 0 && <div className="empty">{t.nobodyYet}</div>}
-        {list.map((p) => (
-          <div className="row" key={p.id}>
-            <div className="av" style={{ background: p.color }}>{ini(p.name)}</div>
-            <div className="tx"><b>{p.name}, {p.age}</b><span>{p.mutual ? t.mutual : ' '}</span></div>
-            {p.mutual ? <button className="bip done" onClick={() => block(p)}>{t.block}</button>
-              : <button className="bip" onClick={() => bipBack(p)}>{t.bipBack}</button>}
+        {waiting.map((p) => (
+          <div className="row" key={'r' + p.id}>
+            <Av p={p} sharp />
+            <div className="tx"><b>{p.name}, {p.age}</b><span>{t.bippedYou(1)}</span></div>
+            <button className="bip" disabled={busy === p.id} onClick={() => bip(p)}>{t.bipBack}</button>
           </div>
         ))}
+        {matches.length > 0 && <div className="label">{t.matchesTitle}</div>}
+        {matches.map((p) => (
+          <div className="row" key={'m' + p.id}>
+            <Av p={p} sharp />
+            <div className="tx"><b>{p.name}, {p.age}</b><span>{t.mutual}</span></div>
+            <button className="bip done" onClick={() => block(p)}>{t.block}</button>
+          </div>
+        ))}
+        {list.length === 0 && matches.length === 0 && status.bipped_me === 0 && <div className="empty">{t.nobodyYet}</div>}
+
+        <div className="label" style={{ marginTop: 8 }}>{t.crossedTitle}</div>
+        {crossed.length === 0 && <div className="empty">{t.crossedEmpty}</div>}
+        {crossed.map((p) => (
+          <div className="row" key={'c' + p.id}>
+            <Av p={p} sharp={matchIds.has(p.id)} />
+            <div className="tx"><b>{p.name}, {p.age}</b><span>{t.crossedAt(hhmm(p.at))}</span></div>
+            <button className={'bip' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : bipLabel}</button>
+          </div>
+        ))}
+
+        {top.length > 0 && (
+          <>
+            <div style={{ marginTop: 8 }}><div className="label">{t.topTitle}</div><div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 2 }}>{t.topSub}</div></div>
+            <div className="tops">
+              {top.map((p, i) => (
+                <button key={'t' + p.id} className="topc" disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>
+                  <span className="topr">{i + 1}</span>
+                  <Av p={p} size={64} sharp={matchIds.has(p.id)} font={20} />
+                  <b>{p.name}</b>
+                  <span>{t.topBips(p.n || 0)}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </>
+  );
+}
+
+function PhotoButtons({ onDone, small }: { onDone: () => void; small?: boolean }) {
+  const cam = useRef<HTMLInputElement>(null);
+  const gal = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const pick = async (f?: File) => {
+    if (!f) return;
+    setBusy(true); setErr('');
+    try { await uploadPhoto(f); onDone(); } catch { setErr(t.photoErr); }
+    setBusy(false);
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <input ref={cam} type="file" accept="image/*" capture="user" hidden onChange={(e) => pick(e.target.files?.[0])} />
+      <input ref={gal} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+      {small ? (
+        <button className="link" style={{ color: 'var(--coral)', fontSize: 14, fontWeight: 600, padding: 4 }} disabled={busy} onClick={() => gal.current?.click()}>{busy ? t.photoUploading : t.photoChange}</button>
+      ) : (
+        <>
+          <button className="cta" disabled={busy} onClick={() => cam.current?.click()}>{busy ? t.photoUploading : t.photoSelfie}</button>
+          <button className="cta soft" disabled={busy} onClick={() => gal.current?.click()}>{t.photoGallery}</button>
+        </>
+      )}
+      {err && <p className="err">{err}</p>}
+    </div>
+  );
+}
+
+function PhotoStep({ done }: { done: () => void }) {
+  return (
+    <div className="screen">
+      <div className="full">
+        <Logo />
+        <h1 style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>{t.photoTitle}</h1>
+        <div className="np-bell"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#FF4D6D" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" /><circle cx="12" cy="13" r="3.5" /></svg></div>
+        <p className="ph-note">{t.photoNote}</p>
+        <div style={{ marginTop: 'auto' }}><PhotoButtons onDone={done} /></div>
+      </div>
+    </div>
   );
 }
 
@@ -578,7 +693,8 @@ function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status
   return (
     <div className="list" style={{ paddingTop: 8 }}>
       <div style={{ textAlign: 'center', margin: '6px 0 14px' }}>
-        <div className="av" style={{ background: p.color, width: 88, height: 88, fontSize: 30, margin: '0 auto 12px' }}>{ini(p.name)}</div>
+        <div style={{ width: 96, margin: '0 auto 12px' }}><Av p={{ ...p, photo_v: status.photo_v || 0 }} size={96} sharp font={30} /></div>
+        <PhotoButtons small onDone={refresh} />
         <h1 style={{ fontSize: 24, fontWeight: 700 }}>{p.name}, {p.age}</h1>
       </div>
       <button className="banner" style={{ margin: 0, width: '100%' }} disabled={busy || !!until} onClick={boost}>
