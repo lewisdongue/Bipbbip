@@ -3,6 +3,8 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase, PACKS } from './supabase';
 import { t, fmt, isFr } from './i18n';
 import InstallSheet from './InstallSheet';
+import { sfx, wireTapSounds } from './sfx';
+import { Warp } from './Warp';
 import { lazy, Suspense } from 'react';
 const MapView = lazy(() => import('./MapView'));
 import { consumeInstallParam, needsWall, openInstallSheet, openInstallWall, useInstallSheet } from './install';
@@ -17,7 +19,7 @@ type Tab = 'radar' | 'map' | 'bips' | 'recharge' | 'profile';
 
 const Logo = ({ s }: { s?: number }) => <span className="logo" style={s ? { fontSize: s } : undefined}><img src="/logo-128.png" alt="" /><span>Bip<i>bb</i>ip</span></span>;
 const ini = (n: string) => (n || '?').trim().slice(0, 2).toUpperCase();
-const errMsg = (e: unknown) => (String((e as { message?: string })?.message || e).includes('NOT_ENOUGH_CREDITS') ? t.notEnough : t.error);
+const errMsg = (e: unknown) => { sfx.error(); const m = String((e as { message?: string })?.message || e); if (m.includes('NOT_ENOUGH_CREDITS')) { window.dispatchEvent(new Event('bb:broke')); return t.notEnough; } return t.error; };
 const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
 
 const I = {
@@ -31,21 +33,6 @@ const I = {
   user: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" /></svg>,
 };
 
-function beep() {
-  try {
-    const W = window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext: typeof AudioContext };
-    const ctx = new (W.AudioContext || W.webkitAudioContext)();
-    [0, 0.22, 0.6, 0.82].forEach((s) => {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 1320;
-      g.gain.setValueAtTime(0.0001, ctx.currentTime + s);
-      g.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + s + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + s + 0.16);
-      o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + s); o.stop(ctx.currentTime + s + 0.18);
-    });
-  } catch { /* ignore */ }
-  navigator.vibrate?.([200, 100, 200, 400, 200, 100, 200]);
-}
 
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -55,6 +42,7 @@ export default function App() {
     return () => data.subscription.unsubscribe();
   }, []);
   const sheet = useInstallSheet();
+  useEffect(() => { wireTapSounds(); }, []);
   useEffect(() => {
     const arrived = consumeInstallParam();
     if (needsWall()) openInstallWall();
@@ -208,6 +196,7 @@ function Main() {
   const [tab, setTab] = useState<Tab>(() => { const q = new URLSearchParams(location.search).get('tab'); return q === 'bips' || q === 'map' ? q : 'radar'; });
   const [notif, setNotif] = useState<PushState>(() => pushState());
   const [askNotif, setAskNotif] = useState(false);
+  const [warp, setWarp] = useState(() => { try { return !sessionStorage.getItem('bb_warp'); } catch { return false; } });
   const [near, setNear] = useState<Near[]>([]);
   const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>('ask');
   const [city, setCity] = useState('');
@@ -224,7 +213,7 @@ function Main() {
     if (!data) return;
     const s = data as Status;
     setStatus(s);
-    if (s.close_admirers > shown.current) { shown.current = s.close_admirers; setAlarm(true); beep(); }
+    if (s.close_admirers > shown.current) { shown.current = s.close_admirers; setAlarm(true); sfx.alarm(); }
     if (s.close_admirers === 0) shown.current = 0;
   }, []);
   const loadNear = useCallback(async () => {
@@ -254,10 +243,11 @@ function Main() {
   }, [loadNear, refresh]);
 
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { const f = () => window.setTimeout(() => setTab('recharge'), 900); window.addEventListener('bb:broke', f); return () => window.removeEventListener('bb:broke', f); }, []);
   useEffect(() => {
     void syncPush();
     const onMsg = (e: MessageEvent) => {
-      if (e.data?.type === 'bip-push') { refresh(); loadNear(); }
+      if (e.data?.type === 'bip-push') { if (e.data.kind === 'match') sfx.match(); else if (e.data.kind !== 'near') sfx.incoming(); refresh(); loadNear(); }
       if (e.data?.type === 'resubscribe') void syncPush();
     };
     navigator.serviceWorker?.addEventListener('message', onMsg);
@@ -314,6 +304,7 @@ function Main() {
       {alarm && <Alarm n={status.close_admirers} credits={status.credits} close={() => setAlarm(false)}
         done={(c, msg) => { setCredits(c); setAlarm(false); setTab('bips'); refresh(); if (msg) say(msg); }} say={say} />}
       {toast && <div className="toast">{toast}</div>}
+      {warp && <Warp onDone={() => { try { sessionStorage.setItem('bb_warp', '1'); } catch { /* */ } setWarp(false); }} />}
     </>
   );
 }
@@ -362,11 +353,11 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
     const { data, error } = await supabase.rpc('send_bip', { p_to: p.id });
     setBusy('');
     if (error) { say(errMsg(error)); return; }
-    const r = data as { credits: number; mutual: boolean; free?: boolean };
+    const r = data as { credits: number; mutual: boolean };
     flushPush();
     setCredits(r.credits);
-    say(r.mutual ? t.match : r.free ? t.freeBipToast : t.matchesToast(0));
-    navigator.vibrate?.(r.mutual ? [100, 60, 100] : 40);
+    if (r.mutual) sfx.match(); else sfx.bip();
+    say(r.mutual ? t.match : t.matchesToast(0));
     reload(); refreshStatus();
   };
   const shown = near.slice(0, 10);
@@ -403,7 +394,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
               <div className="row" key={p.id}>
                 <Av p={p} />
                 <div className="tx"><b>{p.name}, {p.age}{p.boosted && <span className="tag">TOP</span>}</b><span>{t.away(p.distance_m)} · {p.minutes_ago < 3 ? t.online : t.minAgo(p.minutes_ago)}</span></div>
-                <button className={'bip' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : status.free_bip ? `${t.bip} · ${t.freeBip}` : t.bip}</button>
+                <button className={'bip' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : t.bip}</button>
               </div>
             ))}
           </div>
@@ -433,22 +424,22 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
     const { error } = await supabase.rpc('reveal_bippers', { p_close_only: false });
     setBusy('');
     if (error) { say(errMsg(error)); return; }
-    setCredits(status.credits - 20); load(); refresh();
+    sfx.reveal(); setCredits(status.credits - 20); load(); refresh();
   };
   const bip = async (p: { id: string }) => {
     setBusy(p.id);
     const { data, error } = await supabase.rpc('send_bip', { p_to: p.id });
     setBusy('');
     if (error) { say(errMsg(error)); return; }
-    const r = data as { credits: number; mutual: boolean; free?: boolean };
+    const r = data as { credits: number; mutual: boolean };
     flushPush(); setCredits(r.credits);
-    say(r.mutual ? t.match : r.free ? t.freeBipToast : t.matchesToast(0));
-    navigator.vibrate?.(r.mutual ? [100, 60, 100] : 40);
+    if (r.mutual) sfx.match(); else sfx.bip();
+    say(r.mutual ? t.match : t.matchesToast(0));
     load(); refresh();
   };
   const block = async (p: { id: string }) => { await supabase.rpc('block_user', { p_id: p.id }); say(t.blocked); load(); };
   const hhmm = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString(isFr ? 'fr-FR' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : '');
-  const bipLabel = status.free_bip ? `${t.bip} · ${t.freeBip}` : t.bip;
+  const bipLabel = t.bip;
   const matchIds = new Set(matches.map((m) => m.id));
   const waiting = list.filter((p) => !matchIds.has(p.id));
   return (
@@ -517,7 +508,7 @@ function PhotoButtons({ onDone, small }: { onDone: () => void; small?: boolean }
   const pick = async (f?: File) => {
     if (!f) return;
     setBusy(true); setErr('');
-    try { await uploadPhoto(f); onDone(); } catch { setErr(t.photoErr); }
+    try { await uploadPhoto(f); sfx.ok(); onDone(); } catch { sfx.error(); setErr(t.photoErr); }
     setBusy(false);
   };
   return (
@@ -577,7 +568,7 @@ function Recharge({ credits, back, refresh, say }: { credits: number; back: () =
     for (let i = 0; i < 45; i++) {
       await new Promise((r) => setTimeout(r, 4000));
       const { data: s } = await supabase.functions.invoke('topup', { body: { action: 'status', topup: data.topup } });
-      if (s?.status === 'success') { setWait(false); refresh(); say(t.paid(s.credits)); navigator.vibrate?.(120); return; }
+      if (s?.status === 'success') { setWait(false); refresh(); say(t.paid(s.credits)); sfx.coins(); return; }
       if (s?.status === 'failed') { setWait(false); say(t.payFailed); return; }
     }
     setWait(false); refresh();
@@ -634,7 +625,7 @@ function Alarm({ n, credits, close, done, say }: { n: number; credits: number; c
     const { error } = await supabase.rpc('reveal_bippers', { p_close_only: true });
     setBusy(false);
     if (error) { say(errMsg(error)); return; }
-    done(credits - 40);
+    sfx.reveal(); done(credits - 40);
   };
   const back = async () => {
     if (credits < 50) { say(t.notEnough); return; }
@@ -644,7 +635,7 @@ function Alarm({ n, credits, close, done, say }: { n: number; credits: number; c
     if (error) { say(errMsg(error)); return; }
     const r = data as { credits: number; matches: number };
     flushPush();
-    navigator.vibrate?.([100, 60, 100]);
+    if (r.matches > 0) sfx.match(); else sfx.bip();
     done(r.credits, t.matchesToast(r.matches));
   };
   return (
@@ -685,7 +676,7 @@ function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status
     const { error } = await supabase.rpc('boost');
     setBusy(false);
     if (error) { say(errMsg(error)); return; }
-    say(t.boostedToast); refresh();
+    sfx.boost(); say(t.boostedToast); refresh();
   };
   const ios = /iphone|ipad/i.test(navigator.userAgent) && !(navigator as unknown as { standalone?: boolean }).standalone;
   if (!p) return <div className="center" style={{ paddingTop: 80 }}><div className="spin" /></div>;

@@ -262,9 +262,6 @@ p { margin: 0; }
 /* map of Yaoundé / Cameroon */
 .mapwrap { position: relative; height: 100%; min-height: 100%; }
 .mapbox { position: absolute; inset: 0; background: #0E0E11 !important; }
-.leaflet-container { background: #0E0E11 !important; font-family: Inter, sans-serif; }
-.leaflet-control-attribution { background: rgba(15,15,18,.7) !important; color: #6E6B78 !important; font-size: 9px !important; }
-.leaflet-control-attribution a { color: #8E8B97 !important; }
 .map-top { position: absolute; z-index: 500; left: 16px; right: 16px; top: var(--top); display: flex; justify-content: center; pointer-events: none; }
 .map-pill { background: rgba(26,26,32,.92); border-radius: 999px; padding: 10px 16px; font-size: 13px; color: var(--muted); white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
 .map-pill b { color: var(--text); font-size: 15px; margin-right: 4px; }
@@ -297,3 +294,12 @@ p { margin: 0; }
 .ph-blur { filter: saturate(.95); }
 .ph-arrow { font-size: 22px; color: var(--muted); }
 .ph-note { color: var(--muted); font-size: 14px; line-height: 1.5; text-align: center; }
+
+.maplibregl-ctrl-attrib { background: rgba(15,15,18,.7) !important; color: #6E6B78 !important; font-size: 9px !important; }
+.maplibregl-ctrl-attrib a { color: #8E8B97 !important; }
+.maplibregl-ctrl-bottom-right { bottom: 0; }
+.mk-heat, .mk-me { cursor: pointer; }
+.mk-heat span { position: relative; transform: none; left: auto; top: auto; }
+@keyframes mkp { 50% { transform: scale(1.08); } }
+.warp { position: fixed; inset: 0; z-index: 2147483000; background: #000; }
+.warp-canvas { width: 100%; height: 100%; display: block; }
