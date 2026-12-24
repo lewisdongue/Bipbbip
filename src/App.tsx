@@ -159,6 +159,13 @@ function Av({ p, size = 40, sharp = false, font = 14 }: { p: { id: string; name:
   );
 }
 
+const LAND = 'M20 18 48 14 62 22 58 34 48 40 44 50 36 46 30 36 22 30ZM66 8 78 6 80 14 70 16ZM50 54 60 56 64 66 58 82 52 90 50 76 46 62ZM92 20 106 16 112 24 104 30 96 32 90 28ZM94 38 112 36 120 46 116 62 108 76 102 72 98 56 90 48ZM110 16 150 12 176 20 170 32 156 40 140 44 128 40 116 30ZM134 44 142 46 140 56 134 52ZM146 46 156 48 152 54ZM156 64 172 62 178 72 166 78 156 74Z';
+/** The Caakus mini globe, in Bipbbip pink: the map strip turns inside a lit sphere (pure CSS). */
+function Globe() {
+  const strip = <svg viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden><path d={LAND} fill="rgb(255 255 255 / 0.38)" /></svg>;
+  return <span className="globe" aria-hidden><span className="globe-map">{strip}{strip}</span></span>;
+}
+
 const DEMO = [
   { k: 'a', l: 'AM', c: '#7C5CFF', x: -82, y: -78, s: 42 }, { k: 'b', l: 'KE', c: '#12805C', x: 76, y: -52, s: 38 },
   { k: 'c', l: 'SN', c: '#C2541A', x: -107, y: 69, s: 36 }, { k: 'd', l: 'JB', c: '#2F80ED', x: 63, y: 87, s: 44 },
@@ -273,14 +280,17 @@ function Main() {
   }, [status?.has_profile]);
   useEffect(() => {
     // location stays on: once allowed, the radar starts by itself at every launch (no button to tap again)
-    let allowed = false;
-    try { allowed = localStorage.getItem('bb_loc') === '1'; } catch { /* */ }
-    if (allowed) { startLoc(); if (cachedPos) loadNear(); }
-    navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((r) => {
+    // Never trigger the system prompt by ourselves on launch: start the GPS only when the
+    // browser already says "granted". Otherwise the radar shows the last known position
+    // (the server keeps it) and one tap refreshes it.
+    if (cachedPos) loadNear();
+    const check = () => navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((r) => {
       if (r.state === 'granted') startLoc();
+      else if (r.state === 'denied') setLoc('denied');
       r.onchange = () => { if (r.state === 'granted') startLoc(); };
     }).catch(() => {});
-    const onVis = () => { if (document.visibilityState === 'visible' && !watching.current) { try { if (localStorage.getItem('bb_loc') === '1') startLoc(); } catch { /* */ } } };
+    void check();
+    const onVis = () => { if (document.visibilityState === 'visible' && !watching.current) void check(); };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [startLoc]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -305,7 +315,7 @@ function Main() {
   return (
     <>
       <div className="screen">
-        {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} refreshStatus={refresh} /></>}
+        {tab === 'radar' && <>{top}<Radar live={watching.current} near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} refreshStatus={refresh} /></>}
         {tab === 'map' && <Suspense fallback={<div className="center"><div className="spin" /></div>}><MapView me={pos} goRadar={() => setTab('radar')} /></Suspense>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
@@ -313,7 +323,14 @@ function Main() {
       </div>
       {tab !== 'recharge' && (
         <nav className="nav">
-          {([['radar', I.radar], ['map', I.map], ['bips', I.heart('currentColor', 24)], ['recharge', I.bolt('currentColor', 24)], ['profile', I.user]] as [Tab, JSX.Element][]).map(([k, ic]) => (
+          {([['radar', I.radar], ['map', I.map]] as [Tab, JSX.Element][]).map(([k, ic]) => (
+            <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{ic}{t[k]}</button>
+          ))}
+          <button className="nav-globe" onClick={() => setTab('recharge')} aria-label={t.recharge}>
+            <Globe />
+            <span>{t.recharge}</span>
+          </button>
+          {([['bips', I.heart('currentColor', 24)], ['profile', I.user]] as [Tab, JSX.Element][]).map(([k, ic]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
               {ic}{t[k]}
               {k === 'bips' && status.bipped_me > 0 && <span className="badge">{status.bipped_me}</span>}
@@ -364,8 +381,8 @@ function Onboard({ done }: { done: () => void }) {
   );
 }
 
-function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goBips, goRecharge, refreshStatus }: {
-  refreshStatus: () => void; near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
+function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reload, goBips, goRecharge, refreshStatus }: {
+  live: boolean; refreshStatus: () => void; near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
 }) {
   const [busy, setBusy] = useState('');
   const bip = async (p: Near) => {
@@ -378,6 +395,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
     setCredits(r.credits);
     if (r.mutual) sfx.match(); else sfx.bip();
     say(r.mutual ? t.match : t.matchesToast(0));
+    if (r.credits < 50) window.setTimeout(() => { say(t.lowCredits); window.dispatchEvent(new Event('bb:broke')); }, 1600);
     reload(); refreshStatus();
   };
   const shown = near.slice(0, 10);
@@ -393,6 +411,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
       <div className="headline">
         <h1>{t.around}</h1>
         <p>{loc === 'on' ? t.nearLine(city, near.length) : t.locNeeded}</p>
+        {loc === 'on' && !live && <button className="loc-refresh" onClick={startLoc}>{t.locRefresh}</button>}
       </div>
       <MiniRadar people={dots} side={<Bottle credits={status.credits} onClick={goRecharge} />} />
       {loc !== 'on' ? (
@@ -455,6 +474,7 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
     flushPush(); setCredits(r.credits);
     if (r.mutual) sfx.match(); else sfx.bip();
     say(r.mutual ? t.match : t.matchesToast(0));
+    if (r.credits < 50) window.setTimeout(() => { say(t.lowCredits); window.dispatchEvent(new Event('bb:broke')); }, 1600);
     load(); refresh();
   };
   const block = async (p: { id: string }) => { await supabase.rpc('block_user', { p_id: p.id }); say(t.blocked); load(); };

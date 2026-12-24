@@ -313,3 +313,18 @@ p { margin: 0; }
 .crop-acts { margin-top: auto; width: 100%; max-width: 420px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .screen { position: relative; }
 .mapwrap { position: absolute !important; inset: 0; height: auto !important; min-height: 0 !important; }
+
+/* centre globe = top up */
+.nav { align-items: flex-end; position: relative; }
+.nav-globe { position: relative; margin-top: -30px; }
+.nav-globe .globe { width: 58px; height: 58px; box-shadow: 0 0 0 5px #15151A, 0 10px 22px -8px rgba(255,77,109,.75); }
+.nav-globe.on .globe { box-shadow: 0 0 0 5px #15151A, 0 0 0 7px rgba(255,77,109,.45), 0 10px 22px -8px rgba(255,77,109,.75); }
+.globe { position: relative; display: inline-block; overflow: hidden; border-radius: 999px; isolation: isolate; animation: globe-breathe 3.6s ease-in-out infinite;
+  background: radial-gradient(circle at 36% 30%, #FFC2CF 0%, #FF6A86 34%, #E0335A 68%, #7A1230 100%); }
+.globe-map { position: absolute; inset: 0; display: flex; width: 200%; animation: globe-spin 14s linear infinite; will-change: transform; }
+.globe-map svg { width: 50%; height: 100%; flex: none; }
+.globe::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(circle at 30% 26%, rgba(255,255,255,.6), transparent 38%), radial-gradient(circle at 50% 50%, transparent 52%, rgba(60,0,20,.55) 100%); }
+@keyframes globe-spin { to { transform: translateX(-50%); } }
+@keyframes globe-breathe { 50% { filter: brightness(1.15); } }
+.loc-refresh { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--coral); background: rgba(255,77,109,.12); border-radius: 999px; padding: 6px 12px; }
