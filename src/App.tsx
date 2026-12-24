@@ -133,6 +133,20 @@ function Bottle({ credits, onClick }: { credits: number; onClick: () => void }) 
   );
 }
 
+function HowItWorks() {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('bb_how') !== '0'; } catch { return true; } });
+  const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem('bb_how', v ? '1' : '0'); } catch { /* */ } };
+  return (
+    <div className="how">
+      <button className="how-h" onClick={toggle} aria-expanded={open}>
+        <span className="how-q">?</span><b>{t.howTitle}</b>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .25s' }}><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {open && <div className="how-b">{t.how.map((x, i) => <p key={i}><span>{i + 1}</span>{x}</p>)}</div>}
+    </div>
+  );
+}
+
 const DEMO = [
   { k: 'a', l: 'AM', c: '#7C5CFF', x: -82, y: -78, s: 42 }, { k: 'b', l: 'KE', c: '#12805C', x: 76, y: -52, s: 38 },
   { k: 'c', l: 'SN', c: '#C2541A', x: -107, y: 69, s: 36 }, { k: 'd', l: 'JB', c: '#2F80ED', x: 63, y: 87, s: 44 },
@@ -344,7 +358,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
       </div>
       <MiniRadar people={dots} side={<Bottle credits={status.credits} onClick={goRecharge} />} />
       {loc !== 'on' ? (
-        <div className="list"><button className="cta" onClick={startLoc}>{t.allowLoc}</button><p className="note">{t.privacy}</p></div>
+        <div className="list"><button className="cta" onClick={startLoc}>{t.allowLoc}</button><p className="note">{t.privacy}</p><HowItWorks /></div>
       ) : (
         <>
           {status.bipped_me > 0 && (
@@ -355,6 +369,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
             </button>
           )}
           <div className="list">
+            <HowItWorks />
             <div className="label">{t.closest}</div>
             {near.length === 0 && <div className="empty">{t.noOne}</div>}
             {near.map((p) => (
