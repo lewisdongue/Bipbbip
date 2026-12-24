@@ -29,7 +29,7 @@ const errMsg = (e: unknown) => { sfx.error(); const m = String((e as { message?:
 const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
 
 const I = {
-  bolt: (c = '#FFC53D', sz = 18) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>,
+  bolt: (c = '#F6C177', sz = 18) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>,
   heartFill: (c = '#FF4D6D', sz = 13) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill={c} aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>,
   heart: (c = '#fff', sz = 22) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>,
   chev: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>,
@@ -113,7 +113,7 @@ function Bottle({ credits, onClick }: { credits: number; onClick: () => void }) 
       <svg viewBox="0 0 60 160" width="54" height="144">
         <defs>
           <clipPath id="bclip"><path d={body} /></clipPath>
-          <linearGradient id="bliq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFC53D" /><stop offset="1" stopColor="#FF4D6D" /></linearGradient>
+          <linearGradient id="bliq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FF7A98" /><stop offset="1" stopColor="#D01E4D" /></linearGradient>
         </defs>
         <path d={body} fill="#26262E" />
         {[0.25, 0.5, 0.75].map((f) => <rect key={f} x="44" y={bottom - (bottom - top) * f} width="5" height="1.6" rx=".8" fill="#4A4A55" />)}
@@ -845,11 +845,11 @@ function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status
   if (!p) return <div className="center" style={{ paddingTop: 80 }}><div className="spin" /></div>;
   const until = status.boost_until ? new Date(status.boost_until).toLocaleTimeString(isFr ? 'fr-FR' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : '';
   return (
-    <div className="list" style={{ paddingTop: 8 }}>
+    <div className="list prof" style={{ paddingTop: 8 }}>
       <div style={{ textAlign: 'center', margin: '6px 0 14px' }}>
         <div style={{ width: 96, margin: '0 auto 12px' }}><Av p={{ ...p, photo_v: status.photo_v || 0 }} size={96} sharp font={30} /></div>
         <PhotoButtons small onDone={refresh} />
-        <h1 style={{ fontSize: 24, fontWeight: 700 }}>{p.name}, {p.age}</h1>
+        <h1 style={{ fontSize: 26, fontWeight: 800 }}>{p.name}, {p.age}</h1>
       </div>
       <button className="banner" style={{ margin: 0, width: '100%' }} disabled={busy || !!until} onClick={boost}>
         <div className="ic">{I.bolt('#fff', 22)}</div>
@@ -858,14 +858,14 @@ function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status
       </button>
       <div className="row" style={{ padding: '14px 12px 14px 16px' }}>
         <div className="tx"><b>{t.visible}</b></div>
-        <button className={'bip' + (p.visible ? '' : ' done')} onClick={toggle}>{p.visible ? 'ON' : 'OFF'}</button>
+        <Switch on={p.visible} onClick={toggle} label={t.visible} />
       </div>
       {notif !== 'unsupported' && notif !== 'needs-install' && (
         <div className="row" style={{ padding: '14px 12px 14px 16px' }}>
           <div className="tx"><b>{t.notifRow}</b>{notif === 'denied' && <span style={{ whiteSpace: 'normal' }}>{t.notifDenied}</span>}</div>
-          {notif === 'granted' ? <button className="bip" onClick={() => void supabase.functions.invoke('push', { body: { action: 'test' } })}>ON</button>
+          {notif === 'granted' ? <Switch on onClick={() => { sfx.ok(); void supabase.functions.invoke('push', { body: { action: 'test' } }); }} label={t.notifRow} />
             : notif === 'default' ? <button className="bip coral" onClick={async () => setNotif(await askPush())}>{t.notifOn.split(' ')[0]}</button>
-            : <button className="bip done" disabled>OFF</button>}
+            : <Switch on={false} disabled label={t.notifRow} />}
         </div>
       )}
       <PhoneCard onCredits={() => refresh()} />
@@ -1313,4 +1313,8 @@ function Chat({ me, them, close, say }: { me: Person; them: Conv; close: () => v
       {report && <ReportSheet p={them} close={() => setReport(false)} done={(m) => { setReport(false); say(m); close(); }} />}
     </div>
   );
+}
+
+function Switch({ on, onClick, disabled, label }: { on: boolean; onClick?: () => void; disabled?: boolean; label: string }) {
+  return <button className={'sw' + (on ? ' on' : '')} role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick}><i /></button>;
 }
