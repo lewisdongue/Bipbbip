@@ -1,34 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, PACKS } from './supabase';
-import { t, fmt } from './i18n';
+import { t, fmt, isFr } from './i18n';
 
-type Near = { id: string; name: string; age: number; color: string; distance_m: number; bipped_by_me: boolean; minutes_ago: number };
+type Near = { id: string; name: string; age: number; color: string; distance_m: number; bipped_by_me: boolean; minutes_ago: number; boosted: boolean };
 type Rev = { id: string; name: string; age: number; color: string; mutual: boolean };
-type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean };
+type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null };
 type Tab = 'radar' | 'bips' | 'recharge' | 'profile';
 
-const Logo = () => <span className="logo">Bip<i>bb</i>ip</span>;
-const initial = (n: string) => (n || '?').trim().charAt(0).toUpperCase();
-const errMsg = (e: unknown) => {
-  const m = String((e as { message?: string })?.message || e);
-  if (m.includes('NOT_ENOUGH_CREDITS')) return t.notEnough;
-  return t.error;
+const Logo = ({ s }: { s?: number }) => <span className="logo" style={s ? { fontSize: s } : undefined}>Bip<i>bb</i>ip</span>;
+const ini = (n: string) => (n || '?').trim().slice(0, 2).toUpperCase();
+const errMsg = (e: unknown) => (String((e as { message?: string })?.message || e).includes('NOT_ENOUGH_CREDITS') ? t.notEnough : t.error);
+const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
+
+const I = {
+  bolt: (c = '#FFC53D', sz = 18) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>,
+  heart: (c = '#fff', sz = 22) => <svg width={sz} height={sz} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z" /></svg>,
+  chev: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>,
+  back: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5F3F0" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>,
+  x: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>,
+  radar: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></svg>,
+  user: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" /></svg>,
 };
 
 function beep() {
   try {
-    const A = (window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext: typeof AudioContext });
-    const ctx = new (A.AudioContext || A.webkitAudioContext)();
+    const W = window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext: typeof AudioContext };
+    const ctx = new (W.AudioContext || W.webkitAudioContext)();
     [0, 0.22, 0.6, 0.82].forEach((s) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
-      o.frequency.value = 1320; o.type = 'sine';
+      o.frequency.value = 1320;
       g.gain.setValueAtTime(0.0001, ctx.currentTime + s);
       g.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + s + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + s + 0.16);
       o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + s); o.stop(ctx.currentTime + s + 0.18);
     });
-  } catch { /* no audio */ }
+  } catch { /* ignore */ }
   navigator.vibrate?.([200, 100, 200, 400, 200, 100, 200]);
 }
 
@@ -43,8 +50,7 @@ export default function App() {
     <div className="desk">
       <Landing />
       <div className="phone">
-        {session === undefined ? <div className="scroll"><div className="spin" style={{ marginTop: 200 }} /></div>
-          : session ? <Main /> : <Auth />}
+        {session === undefined ? <div className="center"><div className="spin" /></div> : session ? <Main /> : <Welcome />}
       </div>
     </div>
   );
@@ -53,62 +59,61 @@ export default function App() {
 function Landing() {
   return (
     <div className="land">
-      <Logo />
+      <Logo s={30} />
       <h1>{t.tagline}</h1>
       <p>{t.pitch}</p>
       <div className="feat">
-        <div><b>{t.radar}</b><span>{t.peopleNear(12)}</span></div>
+        <div><b>{t.radar}</b><span>{t.peopleNear(14)}</span></div>
         <div><b>{t.bip}</b><span>{t.match}</span></div>
-        <div><b>{t.recharge}</b><span>MTN MoMo · Orange Money · 100 FCFA</span></div>
+        <div><b>{t.recharge}</b><span>100 FCFA = 100 {t.credits}</span></div>
       </div>
+      <div className="ops"><span style={{ background: '#FFCC00', color: '#1A1206' }}>MTN MoMo</span><span style={{ background: '#FF7900', color: '#1A1206' }}>Orange Money</span></div>
     </div>
   );
 }
 
-function Auth() {
-  const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [sent, setSent] = useState(false);
+function MiniRadar({ people }: { people: { k: string; l: string; c: string; x: number; y: number; s: number; on?: boolean }[] }) {
+  return (
+    <div className="radar">
+      <div className="c c1" /><div className="c c2" /><div className="c c3" /><div className="c pulse" />
+      {people.map((p) => (
+        <div key={p.k} className={'dot' + (p.on ? ' on' : '') + (p.l === '?' ? ' q' : '')}
+          style={{ left: `calc(50% + ${p.x}px)`, top: `calc(50% + ${p.y}px)`, width: p.s, height: p.s, fontSize: p.s > 40 ? 14 : p.s > 32 ? 13 : 12, background: p.l === '?' ? undefined : p.c }}>{p.l}</div>
+      ))}
+      <div className="me">{t.you}</div>
+    </div>
+  );
+}
+
+const DEMO = [
+  { k: 'a', l: 'AM', c: '#7C5CFF', x: -82, y: -78, s: 42 }, { k: 'b', l: 'KE', c: '#12805C', x: 76, y: -52, s: 38 },
+  { k: 'c', l: 'SN', c: '#C2541A', x: -107, y: 69, s: 36 }, { k: 'd', l: 'JB', c: '#2F80ED', x: 63, y: 87, s: 44 },
+  { k: 'e', l: '?', c: '', x: -2, y: -108, s: 30 },
+];
+
+function Welcome() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const send = async () => {
+  const go = async () => {
     setBusy(true); setErr('');
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: location.origin } });
+    const { error } = await supabase.auth.signInAnonymously();
     setBusy(false);
-    if (error) setErr(error.message); else setSent(true);
-  };
-  const verify = async () => {
-    setBusy(true); setErr('');
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: 'email' });
-    setBusy(false);
-    if (error) setErr(error.message);
+    if (error) setErr(t.error);
   };
   return (
-    <div className="scroll">
-      <div className="hero">
+    <div className="screen">
+      <div className="full welcome">
         <Logo />
-        <h1>{t.tagline}</h1>
-        <p>{t.pitch}</p>
-        <div className="gift">{t.welcome}</div>
+        <div className="art"><MiniRadar people={DEMO} /></div>
+        <div>
+          <h1>{t.tagline}</h1>
+          <p className="lead">{t.pitch}</p>
+        </div>
+        <span className="gift">{t.welcome}</span>
+        {err && <p className="err">{err}</p>}
+        <button className="cta" disabled={busy} onClick={go}>{t.go}</button>
+        <p className="note">{t.adultsOnly}</p>
       </div>
-      {!sent ? (
-        <>
-          <div className="field"><label>{t.emailLabel}</label>
-            <input className="input" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nom@gmail.com" /></div>
-          {err && <div className="err">{err}</div>}
-          <button className="btn" disabled={busy || !/.+@.+\..+/.test(email)} onClick={send}>{t.sendCode}</button>
-        </>
-      ) : (
-        <>
-          <p className="note" style={{ marginBottom: 14 }}>{t.codeSent} <b>{email}</b></p>
-          <div className="field"><label>{t.codeLabel}</label>
-            <input className="input" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))} placeholder="123456" style={{ letterSpacing: 6, textAlign: 'center', fontSize: 22 }} /></div>
-          {err && <div className="err">{err}</div>}
-          <button className="btn" disabled={busy || code.length < 6} onClick={verify}>{t.verify}</button>
-          <button className="link" onClick={() => { setSent(false); setCode(''); }}>{t.changeEmail}</button>
-        </>
-      )}
-      <p className="note">{t.adultsOnly}</p>
     </div>
   );
 }
@@ -118,85 +123,90 @@ function Main() {
   const [tab, setTab] = useState<Tab>('radar');
   const [near, setNear] = useState<Near[]>([]);
   const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>('ask');
+  const [city, setCity] = useState('');
   const [toast, setToast] = useState('');
   const [alarm, setAlarm] = useState(false);
-  const alarmShown = useRef(0);
+  const shown = useRef(0);
   const lastSent = useRef(0);
+  const watching = useRef(false);
 
-  const say = (m: string) => { setToast(m); setTimeout(() => setToast(''), 2600); };
+  const say = useCallback((m: string) => { setToast(m); setTimeout(() => setToast(''), 2800); }, []);
   const refresh = useCallback(async () => {
     const { data } = await supabase.rpc('my_status');
-    if (data) {
-      setStatus(data as Status);
-      const s = data as Status;
-      if (s.close_admirers > 0 && s.close_admirers > alarmShown.current) { alarmShown.current = s.close_admirers; setAlarm(true); beep(); }
-      if (s.close_admirers === 0) alarmShown.current = 0;
-    }
+    if (!data) return;
+    const s = data as Status;
+    setStatus(s);
+    if (s.close_admirers > shown.current) { shown.current = s.close_admirers; setAlarm(true); beep(); }
+    if (s.close_admirers === 0) shown.current = 0;
   }, []);
   const loadNear = useCallback(async () => {
     const { data } = await supabase.rpc('nearby', { p_radius: 300 });
     if (data) setNear(data as Near[]);
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
-
   const startLoc = useCallback(() => {
+    if (watching.current) return;
     if (!navigator.geolocation) { setLoc('denied'); return; }
+    watching.current = true;
+    let named = false;
     navigator.geolocation.watchPosition(async (p) => {
       setLoc('on');
+      const { latitude: lat, longitude: lng } = p.coords;
+      if (!named) {
+        named = true;
+        fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=${isFr ? 'fr' : 'en'}`)
+          .then((r) => r.json()).then((j) => setCity([j.locality, j.city].filter((v: string, i: number, a: string[]) => v && a.indexOf(v) === i).slice(0, 2).join(', '))).catch(() => {});
+      }
       if (Date.now() - lastSent.current < 15000) return;
       lastSent.current = Date.now();
-      await supabase.rpc('update_location', { p_lat: p.coords.latitude, p_lng: p.coords.longitude });
+      await supabase.rpc('update_location', { p_lat: lat, p_lng: lng });
       loadNear(); refresh();
-    }, () => setLoc('denied'), { enableHighAccuracy: true, maximumAge: 10000 });
+    }, () => { watching.current = false; setLoc('denied'); }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
   }, [loadNear, refresh]);
 
+  useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
     navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((r) => { if (r.state === 'granted') startLoc(); }).catch(() => {});
   }, [startLoc]);
   useEffect(() => {
-    const id = setInterval(() => { refresh(); if (loc === 'on') loadNear(); }, 20000);
+    const id = setInterval(() => { if (document.visibilityState === 'visible') { refresh(); if (loc === 'on') loadNear(); } }, 15000);
     return () => clearInterval(id);
   }, [loc, refresh, loadNear]);
 
-  if (!status) return <div className="scroll"><div className="spin" style={{ marginTop: 200 }} /></div>;
+  if (!status) return <div className="center"><div className="spin" /></div>;
   if (!status.has_profile) return <Onboard done={refresh} />;
 
-  const credits = status.credits;
   const setCredits = (c: number) => setStatus((s) => (s ? { ...s, credits: c } : s));
+  const top = (
+    <div className="topbar">
+      <Logo />
+      <button className="cred" onClick={() => setTab('recharge')}>{I.bolt()}<b>{fmt(status.credits)}</b><span>{t.credits}</span></button>
+    </div>
+  );
 
   return (
     <>
-      <div className="scroll">
-        <div className="top">
-          <Logo />
-          <button className="pill" onClick={() => setTab('recharge')}><span className="dot" />{fmt(credits)} {t.credits}</button>
-        </div>
-        {tab === 'radar' && <Radar near={near} loc={loc} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} />}
-        {tab === 'bips' && <Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} />}
-        {tab === 'recharge' && <Recharge credits={credits} refresh={refresh} say={say} />}
-        {tab === 'profile' && <Profile />}
+      <div className="screen">
+        {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} /></>}
+        {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
+        {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
+        {tab === 'profile' && <>{top}<Profile status={status} refresh={refresh} say={say} goRecharge={() => setTab('recharge')} /></>}
       </div>
-      <nav className="tabs">
-        {(['radar', 'bips', 'recharge', 'profile'] as Tab[]).map((k) => (
-          <button key={k} className={'tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>
-            <Icon k={k} />{t[k]}
-            {k === 'bips' && status.bipped_me > 0 && <span className="badge">{status.bipped_me}</span>}
-          </button>
-        ))}
-      </nav>
-      {alarm && <Alarm n={status.close_admirers} credits={credits} close={() => setAlarm(false)} after={(c) => { setCredits(c); setAlarm(false); setTab('bips'); refresh(); }} say={say} />}
+      {tab !== 'recharge' && (
+        <nav className="nav">
+          {([['radar', I.radar], ['bips', I.heart('currentColor', 24)], ['recharge', I.bolt('currentColor', 24)], ['profile', I.user]] as [Tab, JSX.Element][]).map(([k, ic]) => (
+            <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+              {ic}{t[k]}
+              {k === 'bips' && status.bipped_me > 0 && <span className="badge">{status.bipped_me}</span>}
+            </button>
+          ))}
+        </nav>
+      )}
+      {alarm && <Alarm n={status.close_admirers} credits={status.credits} close={() => setAlarm(false)}
+        done={(c, msg) => { setCredits(c); setAlarm(false); setTab('bips'); refresh(); if (msg) say(msg); }} say={say} />}
       {toast && <div className="toast">{toast}</div>}
     </>
   );
-}
-
-function Icon({ k }: { k: Tab }) {
-  const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, viewBox: '0 0 24 24' };
-  if (k === 'radar') return <svg {...p}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" fill="currentColor" /></svg>;
-  if (k === 'bips') return <svg {...p}><path d="M12 21s-7-4.5-9.3-9A5.2 5.2 0 0 1 12 6.6 5.2 5.2 0 0 1 21.3 12C19 16.5 12 21 12 21z" /></svg>;
-  if (k === 'recharge') return <svg {...p}><path d="M13 2 4 14h7l-1 8 9-12h-7z" /></svg>;
-  return <svg {...p}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>;
 }
 
 function Onboard({ done }: { done: () => void }) {
@@ -207,7 +217,7 @@ function Onboard({ done }: { done: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const a = Number(age);
-  const ok = name.trim().length > 0 && a >= 18 && a <= 99 && g;
+  const ok = name.trim().length > 0 && a >= 18 && a <= 99 && !!g;
   const save = async () => {
     setBusy(true); setErr('');
     const { error } = await supabase.rpc('save_profile', { p_name: name.trim(), p_age: a, p_gender: g, p_looking: lf });
@@ -215,26 +225,27 @@ function Onboard({ done }: { done: () => void }) {
     if (error) setErr(t.error); else done();
   };
   return (
-    <div className="scroll">
-      <div className="top"><Logo /></div>
-      <h2 style={{ fontSize: 28, margin: '14px 0 22px' }}>{t.profileTitle}</h2>
-      <div className="field"><label>{t.name}</label><input className="input" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} /></div>
-      <div className="field"><label>{t.age}</label><input className="input" inputMode="numeric" value={age} onChange={(e) => setAge(e.target.value.replace(/\D/g, '').slice(0, 2))} /></div>
-      {age.length === 2 && a < 18 && <div className="err">{t.adultsOnly}</div>}
-      <div className="field"><label>{t.iam}</label>
-        <div className="seg">{([['f', t.woman], ['m', t.man], ['o', t.other]] as const).map(([k, l]) => <button key={k} className={g === k ? 'on' : ''} onClick={() => setG(k)}>{l}</button>)}</div></div>
-      <div className="field"><label>{t.lookingFor}</label>
-        <div className="seg">{([['f', t.women], ['m', t.men], ['all', t.all]] as const).map(([k, l]) => <button key={k} className={lf === k ? 'on' : ''} onClick={() => setLf(k)}>{l}</button>)}</div></div>
-      {err && <div className="err">{err}</div>}
-      <div style={{ height: 10 }} />
-      <button className="btn" disabled={!ok || busy} onClick={save}>{t.start}</button>
-      <p className="note">{t.privacy}</p>
+    <div className="screen">
+      <div className="full">
+        <Logo />
+        <h1 style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>{t.profileTitle}</h1>
+        <div><div className="label" style={{ marginBottom: 10 }}>{t.name}</div><input className="input" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} /></div>
+        <div><div className="label" style={{ marginBottom: 10 }}>{t.age}</div><input className="input" inputMode="numeric" value={age} onChange={(e) => setAge(e.target.value.replace(/\D/g, '').slice(0, 2))} /></div>
+        {age.length === 2 && a < 18 && <p className="err">{t.adultsOnly}</p>}
+        <div><div className="label">{t.iam}</div>
+          <div className="seg">{([['f', t.woman], ['m', t.man], ['o', t.other]] as const).map(([k, l]) => <button key={k} className={g === k ? 'on' : ''} onClick={() => setG(k)}>{l}</button>)}</div></div>
+        <div><div className="label">{t.lookingFor}</div>
+          <div className="seg">{([['f', t.women], ['m', t.men], ['all', t.all]] as const).map(([k, l]) => <button key={k} className={lf === k ? 'on' : ''} onClick={() => setLf(k)}>{l}</button>)}</div></div>
+        {err && <p className="err">{err}</p>}
+        <button className="cta" style={{ marginTop: 'auto' }} disabled={!ok || busy} onClick={save}>{t.start}</button>
+        <p className="note">{t.privacy}</p>
+      </div>
     </div>
   );
 }
 
-function Radar({ near, loc, startLoc, status, setCredits, say, reload, goBips }: {
-  near: Near[]; loc: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void;
+function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goBips }: {
+  near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void;
 }) {
   const [busy, setBusy] = useState('');
   const bip = async (p: Near) => {
@@ -244,41 +255,49 @@ function Radar({ near, loc, startLoc, status, setCredits, say, reload, goBips }:
     if (error) { say(errMsg(error)); return; }
     const r = data as { credits: number; mutual: boolean };
     setCredits(r.credits);
-    say(r.mutual ? t.match : `${t.bipped} ✓`);
-    if (r.mutual) navigator.vibrate?.([100, 60, 100]);
+    say(r.mutual ? t.match : t.matchesToast(0));
+    navigator.vibrate?.(r.mutual ? [100, 60, 100] : 40);
     reload();
   };
-  if (loc !== 'on') return (
-    <>
-      <div className="radar"><div className="ring r1" /><div className="ring r2" /><div className="ring r3" /><div className="sweep" /><div className="me">{t.you}</div></div>
-      <p className="sub">{t.locNeeded}</p>
-      <button className="btn" onClick={startLoc}>{t.allowLoc}</button>
-    </>
-  );
+  const shown = near.slice(0, 10);
+  const off = shown.length ? hash(shown[0].id) % 360 : 0;
+  const dots = shown.map((p, i) => {
+    const ang = ((off + (i * 360) / Math.max(shown.length, 5) + (hash(p.id) % 18)) * Math.PI) / 180;
+    const r = 62 + Math.min(1, p.distance_m / 300) * 66 - (i % 2) * 6;
+    const s = p.distance_m < 50 ? 44 : p.distance_m < 150 ? 40 : 34;
+    return { k: p.id, l: ini(p.name), c: p.color, x: Math.round(r * Math.cos(ang)), y: Math.round(r * Math.sin(ang)), s, on: p.bipped_by_me };
+  });
   return (
     <>
-      <div className="radar">
-        <div className="ring r1" /><div className="ring r2" /><div className="ring r3" /><div className="sweep" />
-        {near.slice(0, 12).map((p, i) => {
-          const ang = (i * 137.5 * Math.PI) / 180 + (p.id.charCodeAt(0) % 10) / 3;
-          const r = 18 + Math.min(1, p.distance_m / 300) * 30;
-          return <div key={p.id} className={'blip' + (p.bipped_by_me ? ' b' : '')} style={{ background: p.color, left: `${50 + r * Math.cos(ang)}%`, top: `${50 + r * Math.sin(ang)}%` }}>{initial(p.name)}</div>;
-        })}
-        <div className="me">{t.you}</div>
+      <div className="headline">
+        <h1>{t.around}</h1>
+        <p>{loc === 'on' ? t.nearLine(city, near.length) : t.locNeeded}</p>
       </div>
-      <p className="sub">{t.peopleNear(near.length)}</p>
-      {status.bipped_me > 0 && (
-        <div className="banner"><div className="t">{t.bippedYou(status.bipped_me)}</div><button className="btn" onClick={goBips}>{t.seeWho}</button></div>
+      <MiniRadar people={dots} />
+      {loc !== 'on' ? (
+        <div className="list"><button className="cta" onClick={startLoc}>{t.allowLoc}</button><p className="note">{t.privacy}</p></div>
+      ) : (
+        <>
+          {status.bipped_me > 0 && (
+            <button className="banner" onClick={goBips}>
+              <div className="ic">{I.heart()}</div>
+              <div className="tx"><b>{t.bippedYou(status.bipped_me)}</b><span>{t.seeWho}</span></div>
+              {I.chev}
+            </button>
+          )}
+          <div className="list">
+            <div className="label">{t.closest}</div>
+            {near.length === 0 && <div className="empty">{t.noOne}</div>}
+            {near.map((p) => (
+              <div className="row" key={p.id}>
+                <div className="av" style={{ background: p.color }}>{ini(p.name)}</div>
+                <div className="tx"><b>{p.name}, {p.age}{p.boosted && <span className="tag">TOP</span>}</b><span>{t.away(p.distance_m)} · {p.minutes_ago < 3 ? t.online : t.minAgo(p.minutes_ago)}</span></div>
+                <button className={'bip' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : t.bip}</button>
+              </div>
+            ))}
+          </div>
+        </>
       )}
-      <div className="sec"><h3>{t.closest}</h3></div>
-      {near.length === 0 && <div className="empty">{t.noOne}</div>}
-      {near.map((p) => (
-        <div className="row" key={p.id}>
-          <div className="av" style={{ background: p.color }}>{initial(p.name)}</div>
-          <div className="info"><b>{p.name}, {p.age}</b><span>{t.away(p.distance_m)} · {p.minutes_ago < 3 ? t.online : t.minAgo(p.minutes_ago)}</span></div>
-          <button className={'bipbtn' + (p.bipped_by_me ? ' done' : '')} disabled={p.bipped_by_me || busy === p.id} onClick={() => bip(p)}>{p.bipped_by_me ? t.bipped : `${t.bip} · 50`}</button>
-        </div>
-      ))}
     </>
   );
 }
@@ -287,7 +306,7 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
   const [list, setList] = useState<Rev[]>([]);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { const { data } = await supabase.rpc('my_revealed'); if (data) setList(data as Rev[]); }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, status.bipped_me]);
   const reveal = async () => {
     if (status.credits < 20) { say(t.notEnough); goRecharge(); return; }
     setBusy(true);
@@ -304,95 +323,105 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
   const block = async (p: Rev) => { await supabase.rpc('block_user', { p_id: p.id }); say(t.blocked); load(); };
   return (
     <>
-      <h2 style={{ fontSize: 26, margin: '6px 0 16px' }}>{t.whoBipped}</h2>
+      <div className="headline"><h1>{t.whoBipped}</h1></div>
       {status.bipped_me > 0 && (
-        <div className="banner"><div className="t">{t.bippedYou(status.bipped_me)}</div><button className="btn" disabled={busy} onClick={reveal}>{t.seeWho}</button></div>
+        <button className="banner" style={{ marginTop: 16 }} disabled={busy} onClick={reveal}>
+          <div className="ic">{I.heart()}</div>
+          <div className="tx"><b>{t.bippedYou(status.bipped_me)}</b><span>{t.seeWho}</span></div>
+          {I.chev}
+        </button>
       )}
-      {list.length === 0 && status.bipped_me === 0 && <div className="empty">{t.nobodyYet}</div>}
-      {list.map((p) => (
-        <div className="row" key={p.id}>
-          <div className="av" style={{ background: p.color }}>{initial(p.name)}</div>
-          <div className="info"><b>{p.name}, {p.age}</b><span>{p.mutual ? t.mutual : ''}</span></div>
-          {p.mutual ? <button className="bipbtn done" onClick={() => block(p)}>{t.block}</button>
-            : <button className="bipbtn" onClick={() => bipBack(p)}>{t.bipBack}</button>}
-        </div>
-      ))}
+      <div className="list">
+        {list.length === 0 && status.bipped_me === 0 && <div className="empty">{t.nobodyYet}</div>}
+        {list.map((p) => (
+          <div className="row" key={p.id}>
+            <div className="av" style={{ background: p.color }}>{ini(p.name)}</div>
+            <div className="tx"><b>{p.name}, {p.age}</b><span>{p.mutual ? t.mutual : ' '}</span></div>
+            {p.mutual ? <button className="bip done" onClick={() => block(p)}>{t.block}</button>
+              : <button className="bip" onClick={() => bipBack(p)}>{t.bipBack}</button>}
+          </div>
+        ))}
+      </div>
     </>
   );
 }
 
-function Recharge({ credits, refresh, say }: { credits: number; refresh: () => void; say: (m: string) => void }) {
+function Recharge({ credits, back, refresh, say }: { credits: number; back: () => void; refresh: () => void; say: (m: string) => void }) {
   const [amt, setAmt] = useState(1000);
+  const [op, setOp] = useState<'mtn' | 'orange'>('mtn');
   const [phone, setPhone] = useState('');
-  const [step, setStep] = useState<'pick' | 'wait'>('pick');
+  const [wait, setWait] = useState(false);
   const [ussd, setUssd] = useState('');
   const [busy, setBusy] = useState(false);
-  const max = 2000;
-  const pct = Math.min(1, credits / max);
-  const R = 92, C = 2 * Math.PI * R;
+  const full = Math.max(3300, credits);
+  const pct = Math.round((credits / full) * 100);
   const digits = phone.replace(/\D/g, '');
-  const op = /^(237)?6(5[5-9]|9|8[5-9])/.test(digits) ? 'orange' : /^(237)?6(7|8[0-4]|5[0-4])/.test(digits) ? 'mtn' : '';
-
+  const valid = /^(237)?6\d{8}$/.test(digits);
+  const onPhone = (v: string) => {
+    setPhone(v.slice(0, 16));
+    const d = v.replace(/\D/g, '').replace(/^237/, '');
+    if (/^6(5[5-9]|9|8[5-9])/.test(d)) setOp('orange'); else if (/^6(7|8[0-4]|5[0-4])/.test(d)) setOp('mtn');
+  };
   const pay = async () => {
+    if (!valid) { say(t.phone); return; }
     setBusy(true);
     const { data, error } = await supabase.functions.invoke('topup', { body: { action: 'start', amount: amt, phone: digits } });
     setBusy(false);
     if (error || !data?.topup) { say(t.payFailed); return; }
-    setUssd(data.ussd || ''); setStep('wait');
-    const id = data.topup as string;
-    for (let i = 0; i < 40; i++) {
+    setUssd(data.ussd || ''); setWait(true);
+    for (let i = 0; i < 45; i++) {
       await new Promise((r) => setTimeout(r, 4000));
-      const { data: s } = await supabase.functions.invoke('topup', { body: { action: 'status', topup: id } });
-      if (s?.status === 'success') { setStep('pick'); refresh(); say(t.paid(s.credits)); navigator.vibrate?.(120); return; }
-      if (s?.status === 'failed') { setStep('pick'); say(t.payFailed); return; }
+      const { data: s } = await supabase.functions.invoke('topup', { body: { action: 'status', topup: data.topup } });
+      if (s?.status === 'success') { setWait(false); refresh(); say(t.paid(s.credits)); navigator.vibrate?.(120); return; }
+      if (s?.status === 'failed') { setWait(false); say(t.payFailed); return; }
     }
-    setStep('pick'); refresh();
+    setWait(false); refresh();
   };
-
   return (
-    <>
-      <div className="gauge">
-        <svg viewBox="0 0 220 220">
-          <circle cx="110" cy="110" r={R} stroke="#24242C" strokeWidth="18" fill="none" />
-          <circle cx="110" cy="110" r={R} stroke="url(#gg)" strokeWidth="18" fill="none" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - pct)} style={{ transition: 'stroke-dashoffset 1s' }} />
-          <defs><linearGradient id="gg"><stop offset="0" stopColor="#FFC53D" /><stop offset="1" stopColor="#FF4D6D" /></linearGradient></defs>
-        </svg>
-        <div className="c"><span>{t.energy}</span><b>{fmt(credits)}</b><span>{t.approxBips(Math.floor(credits / 50))}</span></div>
+    <div className="full">
+      <div className="hdr"><button className="round" aria-label={t.back} onClick={back}>{I.back}</button><h1>{t.recharge}</h1></div>
+      <div className="card">
+        <div className="between"><span className="label">{t.energy}</span><span style={{ fontSize: 13, color: 'var(--muted)' }}>{t.approxBips(Math.floor(credits / 50))}</span></div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 6 }}><span className="big">{fmt(credits)}</span><span style={{ fontSize: 15, color: 'var(--muted)' }}>{t.credits}</span></div>
+        <div className="bar"><div style={{ width: `${Math.max(2, pct)}%` }} /></div>
+        <div className="between" style={{ marginTop: 8, fontSize: 12, color: 'var(--dim)' }}><span>0</span><span>{t.rechargedPct(pct)}</span><span>{fmt(full)}</span></div>
       </div>
-      <div className="sec" style={{ marginTop: 14 }}><h3>{t.chooseAmount}</h3></div>
-      <div className="packs">
-        {PACKS.map(([a, c]) => (
-          <button key={a} className={'pack' + (amt === a ? ' on' : '')} onClick={() => setAmt(a)}>
-            {c > a && <span className="bonus">+{Math.round((c / a - 1) * 100)}%</span>}
-            <b>{fmt(a)} F</b><span>{fmt(c)} {t.credits}</span>
-          </button>
-        ))}
+      <div>
+        <div className="label" style={{ marginBottom: 10 }}>{t.chooseAmount}</div>
+        <div className="packs">
+          {PACKS.map(([a, c]) => (
+            <button key={a} className={'pack' + (amt === a ? ' on' : '') + (a === 10000 ? ' gold' : '')} onClick={() => setAmt(a)}>
+              <b>{fmt(a)} F</b><span>{fmt(c)} {t.credits}</span>
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="sec"><h3>{t.payWith}</h3></div>
-      <div className="ops">
-        <div className="op" style={{ background: op === 'mtn' ? '#FFCC00' : '#2A2716', color: op === 'mtn' ? '#111' : '#FFCC00' }}>MTN MoMo</div>
-        <div className="op" style={{ background: op === 'orange' ? '#FF7900' : '#2B1D12', color: op === 'orange' ? '#111' : '#FF7900' }}>Orange Money</div>
+      <div>
+        <div className="label" style={{ marginBottom: 10 }}>{t.payWithShort}</div>
+        <div className="two">
+          <button className={'opb mtn' + (op === 'mtn' ? ' on' : '')} onClick={() => setOp('mtn')}><span className="sq" style={{ background: '#FFCC00' }} />MTN MoMo</button>
+          <button className={'opb org' + (op === 'orange' ? ' on' : '')} onClick={() => setOp('orange')}><span className="sq" style={{ background: '#FF7900' }} />Orange Money</button>
+        </div>
+        <input className="input" style={{ marginTop: 10 }} inputMode="tel" placeholder={`${op === 'mtn' ? 'MTN' : 'Orange'} · ${t.phonePh}`} value={phone} onChange={(e) => onPhone(e.target.value)} />
       </div>
-      <div className="field"><label>{t.phone}</label>
-        <input className="input" inputMode="tel" placeholder="6XX XX XX XX" value={phone} onChange={(e) => setPhone(e.target.value.slice(0, 16))} /></div>
-      <button className="btn" disabled={busy || !op} onClick={pay}>{t.pay(fmt(amt))}</button>
       <div className="prices">
-        <div><span>{t.priceBip}</span><b>50</b></div>
-        <div><span>{t.priceSee}</span><b>20</b></div>
-        <div><span>{t.priceReveal}</span><b>40</b></div>
+        <div><span>{t.priceBip}</span><b>50 {t.credits}</b></div>
+        <div><span>{t.priceSee}</span><b>20 {t.credits}</b></div>
+        <div><span>{t.priceBoost}</span><b>200 {t.credits}</b></div>
       </div>
-      {step === 'wait' && (
+      <button className="cta" style={{ marginTop: 'auto' }} disabled={busy} onClick={pay}>{t.pay(fmt(amt))}</button>
+      {wait && (
         <div className="sheet"><div>
           <div className="spin" />
-          <h3 style={{ textAlign: 'center' }}>{t.waiting}</h3>
-          <p style={{ textAlign: 'center' }}>{t.confirmOnPhone}{ussd ? <><br />{t.dialHint(ussd)}</> : null}</p>
+          <h3>{t.waiting}</h3>
+          <p>{t.confirmOnPhone}{ussd ? <><br />{t.dialHint(ussd)}</> : null}</p>
         </div></div>
       )}
-    </>
+    </div>
   );
 }
 
-function Alarm({ n, credits, close, after, say }: { n: number; credits: number; close: () => void; after: (c: number) => void; say: (m: string) => void }) {
+function Alarm({ n, credits, close, done, say }: { n: number; credits: number; close: () => void; done: (c: number, msg?: string) => void; say: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
   const reveal = async () => {
     if (credits < 40) { say(t.notEnough); return; }
@@ -400,55 +429,78 @@ function Alarm({ n, credits, close, after, say }: { n: number; credits: number; 
     const { error } = await supabase.rpc('reveal_bippers', { p_close_only: true });
     setBusy(false);
     if (error) { say(errMsg(error)); return; }
-    after(credits - 40);
+    done(credits - 40);
+  };
+  const back = async () => {
+    if (credits < 50) { say(t.notEnough); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc('bip_back_close');
+    setBusy(false);
+    if (error) { say(errMsg(error)); return; }
+    const r = data as { credits: number; matches: number };
+    navigator.vibrate?.([100, 60, 100]);
+    done(r.credits, t.matchesToast(r.matches));
   };
   return (
-    <div className="overlay alarm">
-      <Logo />
-      <div className="bell"><div>{n}</div></div>
-      <h2>{t.alarmTitle}</h2>
+    <div className="alarm">
+      <div style={{ alignSelf: 'stretch', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Logo s={22} />
+        <button className="round x" aria-label={t.closeL} onClick={close}>{I.x}</button>
+      </div>
+      <div className="rings"><div className="ring a" /><div className="ring b" /><div className="core"><b>{n}</b><span>{t.personsLabel(n)}</span></div></div>
+      <h1>{t.alarmTitle}</h1>
       <p>{t.alarmText}</p>
-      <div className="act">
-        <span className="cr">{t.remaining(credits)}</span>
-        <button className="btn white" disabled={busy} onClick={reveal}>{t.reveal}</button>
-        <button className="link" style={{ color: '#FFE3E8' }} onClick={close}>{t.later}</button>
+      <div className="acts">
+        <button className="cta dark" disabled={busy} onClick={reveal}>{t.reveal}</button>
+        <button className="white" disabled={busy} onClick={back}>{t.bipBack}</button>
+        <div className="left">{t.remaining(credits)}</div>
       </div>
     </div>
   );
 }
 
-function Profile() {
-  const [p, setP] = useState<{ name: string; age: number; color: string; visible: boolean } | null>(null);
-  const [email, setEmail] = useState('');
+function Profile({ status, refresh, say, goRecharge }: { status: Status; refresh: () => void; say: (m: string) => void; goRecharge: () => void }) {
+  const [p, setP] = useState<{ id: string; name: string; age: number; color: string; visible: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     supabase.auth.getUser().then(async ({ data }) => {
-      setEmail(data.user?.email || '');
-      const { data: pr } = await supabase.from('profiles').select('name,age,color,visible').eq('id', data.user!.id).single();
+      const { data: pr } = await supabase.from('profiles').select('id,name,age,color,visible').eq('id', data.user!.id).single();
       if (pr) setP(pr);
     });
   }, []);
   const toggle = async () => {
     if (!p) return;
-    const { data } = await supabase.auth.getUser();
-    await supabase.from('profiles').update({ visible: !p.visible }).eq('id', data.user!.id);
-    setP({ ...p, visible: !p.visible });
+    const { error } = await supabase.from('profiles').update({ visible: !p.visible }).eq('id', p.id);
+    if (!error) setP({ ...p, visible: !p.visible });
+  };
+  const boost = async () => {
+    if (status.credits < 200) { say(t.notEnough); goRecharge(); return; }
+    setBusy(true);
+    const { error } = await supabase.rpc('boost');
+    setBusy(false);
+    if (error) { say(errMsg(error)); return; }
+    say(t.boostedToast); refresh();
   };
   const ios = /iphone|ipad/i.test(navigator.userAgent) && !(navigator as unknown as { standalone?: boolean }).standalone;
-  if (!p) return <div className="spin" />;
+  if (!p) return <div className="center" style={{ paddingTop: 80 }}><div className="spin" /></div>;
+  const until = status.boost_until ? new Date(status.boost_until).toLocaleTimeString(isFr ? 'fr-FR' : 'en-US', { hour: '2-digit', minute: '2-digit' }) : '';
   return (
-    <>
-      <div style={{ textAlign: 'center', margin: '10px 0 24px' }}>
-        <div className="av" style={{ background: p.color, width: 88, height: 88, fontSize: 34, margin: '0 auto 12px' }}>{initial(p.name)}</div>
-        <h2 style={{ fontSize: 24 }}>{p.name}, {p.age}</h2>
-        <div style={{ color: 'var(--muted)', fontSize: 14, marginTop: 4 }}>{email}</div>
+    <div className="list" style={{ paddingTop: 8 }}>
+      <div style={{ textAlign: 'center', margin: '6px 0 14px' }}>
+        <div className="av" style={{ background: p.color, width: 88, height: 88, fontSize: 30, margin: '0 auto 12px' }}>{ini(p.name)}</div>
+        <h1 style={{ fontSize: 24, fontWeight: 700 }}>{p.name}, {p.age}</h1>
       </div>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <b style={{ fontSize: 15 }}>{t.visible}</b>
-        <button className={'bipbtn' + (p.visible ? '' : ' done')} onClick={toggle}>{p.visible ? 'ON' : 'OFF'}</button>
+      <button className="banner" style={{ margin: 0, width: '100%' }} disabled={busy || !!until} onClick={boost}>
+        <div className="ic">{I.bolt('#fff', 22)}</div>
+        <div className="tx"><b>{until ? t.boostedUntil(until) : t.priceBoost}</b><span>{until ? t.boostedToast : `200 ${t.credits}`}</span></div>
+        {!until && I.chev}
+      </button>
+      <div className="row" style={{ padding: '14px 12px 14px 16px' }}>
+        <div className="tx"><b>{t.visible}</b></div>
+        <button className={'bip' + (p.visible ? '' : ' done')} onClick={toggle}>{p.visible ? 'ON' : 'OFF'}</button>
       </div>
-      {ios && <div className="empty" style={{ marginBottom: 10 }}>{t.installIos}</div>}
-      <p className="note" style={{ marginBottom: 20 }}>{t.privacy}</p>
-      <button className="btn ghost" onClick={() => supabase.auth.signOut()}>{t.logout}</button>
-    </>
+      {ios && <div className="empty">{t.installIos}</div>}
+      <p className="note" style={{ margin: '6px 0 10px' }}>{t.privacy}</p>
+    </div>
   );
 }
