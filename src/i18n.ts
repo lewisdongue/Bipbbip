@@ -299,11 +299,23 @@ const en: Dict = {
   phonePh: '6XX XX XX XX',
   privacy: 'Your exact location is never shown: others only see an approximate distance.',
 };
-const langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en']).map((l) => l.toLowerCase());
-const first = langs.find((l) => l.startsWith('fr') || l.startsWith('en'));
+/* Language: 1) what the person chose in the app, 2) the phone's languages (French anywhere in the
+   list wins over a default English browser UI), 3) the time zone: French-speaking Africa → French. */
+const langs = ((navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']) as readonly string[]).map((l) => String(l).toLowerCase());
+const firstKnown = langs.find((l) => l.startsWith('fr') || l.startsWith('en'));
+const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } })();
+const FR_TZ = /^(Africa\/(Douala|Abidjan|Dakar|Kinshasa|Lubumbashi|Libreville|Brazzaville|Bangui|Ndjamena|Niamey|Ouagadougou|Bamako|Conakry|Lome|Porto-Novo|Nouakchott|Bujumbura|Kigali|Djibouti|Casablanca|Algiers|Tunis)|Europe\/(Paris|Brussels|Luxembourg|Monaco)|America\/(Montreal|Martinique|Guadeloupe|Cayenne)|Indian\/(Reunion|Mayotte|Comoro|Antananarivo|Mauritius))$/;
 let chosen: string | null = null;
 try { chosen = localStorage.getItem('bb_lang'); } catch { /* */ }
-export const isFr = chosen ? chosen === 'fr' : first ? first.startsWith('fr') : false;
+function detect(): boolean {
+  if (chosen === 'fr' || chosen === 'en') return chosen === 'fr';
+  const sys = (() => { try { return Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase(); } catch { return ''; } })();
+  if (firstKnown?.startsWith('fr') || sys.startsWith('fr')) return true;
+  if (langs.some((l) => l.startsWith('fr')) && !langs[0]?.startsWith('en')) return true;
+  if (firstKnown?.startsWith('en')) return langs.some((l) => l.startsWith('fr')) && FR_TZ.test(tz);
+  return FR_TZ.test(tz);
+}
+export const isFr = detect();
 /** Switch the whole app to French or English (everything is re-rendered in the new language). */
 export function setLang(l: 'fr' | 'en') {
   try { localStorage.setItem('bb_lang', l); } catch { /* */ }

@@ -187,13 +187,14 @@ function Welcome() {
   return (
     <div className="screen">
       <div className="full welcome">
-        <div className="between" style={{ alignItems: 'center' }}><Logo /><LangSwitch /></div>
+        <Logo />
         <div className="art"><MiniRadar people={DEMO} /></div>
         <div>
           <h1>{t.tagline}</h1>
           <p className="lead">{t.pitch}</p>
         </div>
         <span className="gift">{t.welcome}</span>
+        <div className="lang-big"><span>Langue · Language</span><LangSwitch /></div>
         {err && <p className="err">{err}</p>}
         <button className="cta" disabled={busy} onClick={go}>{t.go}</button>
         <p className="note">{t.adultsOnly}</p>
@@ -384,7 +385,7 @@ function Onboard({ done }: { done: () => void }) {
     <div className="screen">
       <div className="full">
         <Logo />
-        <h1 style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>{t.profileTitle}</h1>
+        <div className="between" style={{ alignItems: 'center' }}><h1 style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>{t.profileTitle}</h1><LangSwitch /></div>
         <div><div className="label" style={{ marginBottom: 10 }}>{t.name}</div><input className="input" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div><div className="label" style={{ marginBottom: 10 }}>{t.age}</div><input className="input" inputMode="numeric" value={age} onChange={(e) => setAge(e.target.value.replace(/\D/g, '').slice(0, 2))} /></div>
         {age.length === 2 && a < 18 && <p className="err">{t.adultsOnly}</p>}

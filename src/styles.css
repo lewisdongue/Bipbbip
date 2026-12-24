@@ -347,3 +347,6 @@ p { margin: 0; }
 .pack { position: relative; }
 .pack .best { position: absolute; left: 50%; top: -10px; transform: translateX(-50%); background: var(--yellow); color: var(--ink); font-style: normal; font-size: 11px; font-weight: 800; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
 .packs { padding-top: 6px; row-gap: 14px; }
+
+.lang-big { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--s1); border-radius: 16px; padding: 10px 10px 10px 14px; }
+.lang-big > span { font-size: 13px; font-weight: 600; color: var(--muted); }
