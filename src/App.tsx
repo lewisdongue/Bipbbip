@@ -7,7 +7,8 @@ import { sfx, wireTapSounds } from './sfx';
 import { Warp } from './Warp';
 import Cropper from './Cropper';
 import { lazy, Suspense } from 'react';
-const MapView = lazy(() => import('./MapView'));
+const loadMap = () => import('./MapView');
+const MapView = lazy(loadMap);
 import { consumeInstallParam, needsWall, openInstallSheet, openInstallWall, useInstallSheet } from './install';
 import { blurUrl, sharpUrl, uploadPhoto } from './photo';
 import { askPush, flushPush, pushState, syncPush, type PushState } from './push';
@@ -260,6 +261,7 @@ function Main() {
   startLocRef.current = startLoc;
 
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { const id = window.setTimeout(() => { void loadMap(); }, 1500); return () => window.clearTimeout(id); }, []);
   useEffect(() => { const f = () => window.setTimeout(() => setTab('recharge'), 900); window.addEventListener('bb:broke', f); return () => window.removeEventListener('bb:broke', f); }, []);
   useEffect(() => {
     void syncPush();
@@ -316,7 +318,7 @@ function Main() {
     <>
       <div className={'screen' + (tab === 'map' ? ' noscroll' : '')}>
         {tab === 'radar' && <>{top}<Radar live={watching.current} near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} refreshStatus={refresh} /></>}
-        {tab === 'map' && <Suspense fallback={<div className="center"><div className="spin" /></div>}><MapView me={pos} goRadar={() => setTab('radar')} /></Suspense>}
+        {tab === 'map' && <Suspense fallback={<div className="mapwrap" style={{ display: 'grid', placeItems: 'center' }}><div className="spin" /></div>}><MapView me={pos} goRadar={() => setTab('radar')} /></Suspense>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
         {tab === 'profile' && <>{top}<Profile status={status} refresh={refresh} say={say} goRecharge={() => setTab('recharge')} notif={notif} setNotif={setNotif} /></>}
