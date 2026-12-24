@@ -3,6 +3,11 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { supabase } from './supabase';
 import { t, isFr } from './i18n';
+import CMR from './cameroon.json';
+
+// Cameroon only: bounds, the country outline, and a dark veil over every other country
+const CM_BOUNDS: [[number, number], [number, number]] = [[7.6, 1.0], [17.1, 13.6]];
+const inCM = (lat: number, lng: number) => lng > 8.4 && lng < 16.3 && lat > 1.6 && lat < 13.2;
 
 type Cell = { lat: number; lng: number; n: number };
 const YAOUNDE: [number, number] = [3.848, 11.502];
@@ -33,10 +38,10 @@ function MapInner({ me, goRadar, rebuild }: { me: { lat: number; lng: number } |
     const m = new maplibregl.Map({
       container: box.current,
       style: 'https://tiles.openfreemap.org/styles/dark',
-      center: me ? [me.lng, me.lat] : [YAOUNDE[1], YAOUNDE[0]],
+      center: me && inCM(me.lat, me.lng) ? [me.lng, me.lat] : [YAOUNDE[1], YAOUNDE[0]],
       preserveDrawingBuffer: false, fadeDuration: 0,
-      zoom: 13.5, minZoom: 4.5, maxZoom: 18,
-      maxBounds: [[3, -3], [22, 15]],
+      zoom: 13.5, minZoom: 5.2, maxZoom: 18,
+      maxBounds: CM_BOUNDS,
       attributionControl: { compact: true },
       dragRotate: false, pitchWithRotate: false,
     });
@@ -49,6 +54,11 @@ function MapInner({ me, goRadar, rebuild }: { me: { lat: number; lng: number } |
     const guard = window.setTimeout(() => { if (!loaded) rebuild(); }, 9000);
     m.on('load', () => { loaded = true; window.clearTimeout(guard); m.resize(); });
     m.on('load', () => {
+      const ring = CMR as [number, number][];
+      m.addSource('cm-mask', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], ring] } } });
+      m.addLayer({ id: 'cm-mask', type: 'fill', source: 'cm-mask', paint: { 'fill-color': '#0B0A10', 'fill-opacity': 1 } });
+      m.addSource('cm-border', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: ring } } });
+      m.addLayer({ id: 'cm-border', type: 'line', source: 'cm-border', paint: { 'line-color': '#FF4D6D', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.5, 12, 3], 'line-opacity': 0.8 } });
       // brighter place names: quartiers, villages, cities stand out on the dark map
       const paint = (id: string, k: string, v: unknown) => { try { m.setPaintProperty(id, k, v); } catch { /* */ } };
       // Bipbbip night palette: deep plum ground, real blue water, green parks, glowing streets
@@ -91,7 +101,7 @@ function MapInner({ me, goRadar, rebuild }: { me: { lat: number; lng: number } |
 
   useEffect(() => {
     const m = map.current;
-    if (!m || !me) return;
+    if (!m || !me || !inCM(me.lat, me.lng)) return;
     if (!meMark.current) {
       const el = document.createElement('div');
       el.className = 'mk-me';
@@ -107,9 +117,9 @@ function MapInner({ me, goRadar, rebuild }: { me: { lat: number; lng: number } |
       const m = map.current;
       if (!live || !m || !data) return;
       const cells = data as Cell[];
-      setTotal(cells.reduce((a, c) => a + c.n, 0));
+      setTotal(cells.filter((c) => inCM(c.lat, c.lng)).reduce((a, c) => a + c.n, 0));
       marks.current.forEach((x) => x.remove());
-      marks.current = cells.map((c) => {
+      marks.current = cells.filter((c) => inCM(c.lat, c.lng)).map((c) => {
         const size = Math.round(Math.min(72, 34 + Math.sqrt(c.n) * 8));
         const el = document.createElement('div');
         el.className = 'mk-heat';
@@ -136,10 +146,10 @@ function MapInner({ me, goRadar, rebuild }: { me: { lat: number; lng: number } |
         <div className="map-pill"><b>{total.toLocaleString(isFr ? 'fr-FR' : 'en-US').replace(/\u202f/g, ' ')}</b> {t.mapActive}</div>
       </div>
       <div className="map-btns">
-        <button className="round" aria-label={t.mapMe} onClick={() => me && map.current?.flyTo({ center: [me.lng, me.lat], zoom: 15 })}>
+        <button className="round" aria-label={t.mapMe} onClick={() => map.current?.flyTo(me && inCM(me.lat, me.lng) ? { center: [me.lng, me.lat], zoom: 15 } : { center: [YAOUNDE[1], YAOUNDE[0]], zoom: 13.5 })}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5F3F0" strokeWidth="2.2" strokeLinecap="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
         </button>
-        <button className="round" aria-label="Cameroun" onClick={() => map.current?.flyTo({ center: [12.3, 5.7], zoom: 5.4 })}>
+        <button className="round" aria-label="Cameroun" onClick={() => map.current?.fitBounds([[8.4, 1.6], [16.3, 13.1]], { padding: 20 })}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5F3F0" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
         </button>
       </div>
