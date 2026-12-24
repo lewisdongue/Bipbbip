@@ -7,7 +7,8 @@ import { useEffect, useRef } from "react";
    Sound is synthesised (Web Audio, no file). Reduced motion: short fade.
    ========================================================================== */
 
-export const WARP_MS = 3000;
+export const WARP_MS = 1500;
+const K = WARP_MS / 3000;
 
 /* Phones only allow sound that starts inside the tap itself. primeWarpAudio()
    runs synchronously in the button's click: it creates/resumes the audio
@@ -49,7 +50,7 @@ function playWarpSound() {
     master.connect(ctx.destination);
 
     // Whoosh: filtered noise sweeping up while the stars accelerate.
-    const len = Math.floor(ctx.sampleRate * 2.9);
+    const len = Math.floor(ctx.sampleRate * 2.9 * K);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -59,27 +60,27 @@ function playWarpSound() {
     bp.type = "bandpass";
     bp.Q.value = 1.4;
     bp.frequency.setValueAtTime(180, now);
-    bp.frequency.exponentialRampToValueAtTime(2600, now + 2.6);
+    bp.frequency.exponentialRampToValueAtTime(2600, now + 2.6 * K);
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.0001, now);
-    ng.gain.exponentialRampToValueAtTime(0.35, now + 2.2);
-    ng.gain.exponentialRampToValueAtTime(0.0001, now + 2.85);
+    ng.gain.exponentialRampToValueAtTime(0.35, now + 2.2 * K);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 2.85 * K);
     noise.connect(bp).connect(ng).connect(master);
     noise.start(now);
-    noise.stop(now + 2.9);
+    noise.stop(now + 2.9 * K);
 
     // Deep pulse under it.
     const sub = ctx.createOscillator();
     sub.type = "sine";
     sub.frequency.setValueAtTime(52, now);
-    sub.frequency.exponentialRampToValueAtTime(110, now + 2.6);
+    sub.frequency.exponentialRampToValueAtTime(110, now + 2.6 * K);
     const sg = ctx.createGain();
     sg.gain.setValueAtTime(0.0001, now);
-    sg.gain.exponentialRampToValueAtTime(0.3, now + 1.6);
-    sg.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
+    sg.gain.exponentialRampToValueAtTime(0.3, now + 1.6 * K);
+    sg.gain.exponentialRampToValueAtTime(0.0001, now + 2.8 * K);
     sub.connect(sg).connect(master);
     sub.start(now);
-    sub.stop(now + 2.9);
+    sub.stop(now + 2.9 * K);
 
     // Arrival: a clear two-note chime.
     [659.25, 987.77].forEach((f, i) => {
@@ -87,7 +88,7 @@ function playWarpSound() {
       o.type = "sine";
       o.frequency.value = f;
       const g = ctx.createGain();
-      const t = now + 2.72 + i * 0.09;
+      const t = now + (2.72 + i * 0.09) * K;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(0.22, t + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
@@ -108,7 +109,7 @@ export function Warp({ onDone }: { onDone: () => void }) {
   useEffect(() => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     try {
-      navigator.vibrate?.(reduce ? 40 : [18, 260, 18, 200, 22, 150, 26, 110, 30, 80, 36, 60, 140]);
+      navigator.vibrate?.(reduce ? 40 : [16, 130, 16, 100, 20, 75, 24, 55, 28, 40, 32, 30, 120]);
     } catch {
       /* ignore */
     }

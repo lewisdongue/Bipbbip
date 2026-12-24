@@ -41,6 +41,16 @@ const I = {
 };
 
 
+// The universe plays once per session, at app open, and never twice (even if a screen remounts or the page reloads mid-way).
+let warpOn = (() => { try { return !sessionStorage.getItem('bb_warp'); } catch { return false; } })();
+if (warpOn) { try { sessionStorage.setItem('bb_warp', '1'); } catch { /* */ } }
+const warpPending = () => warpOn;
+function WarpOnce() {
+  const [on, setOn] = useState(warpOn);
+  if (!on) return null;
+  return <Warp onDone={() => { warpOn = false; setOn(false); window.dispatchEvent(new Event('bb:warpdone')); }} />;
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
@@ -65,6 +75,7 @@ export default function App() {
       <Landing />
       <div className="phone">
         {session === undefined ? <div className="center"><div className="spin" /></div> : session ? <Main /> : <Welcome />}
+        {session && <WarpOnce />}
       </div>
     </div>
   );
@@ -212,7 +223,8 @@ function Main() {
   const [notif, setNotif] = useState<PushState>(() => pushState());
   const [askNotif, setAskNotif] = useState(false);
   const [askPhone, setAskPhone] = useState(false);
-  const [warp, setWarp] = useState(() => { try { return !sessionStorage.getItem('bb_warp'); } catch { return false; } });
+  const [warp, setWarp] = useState(warpPending);
+  useEffect(() => { const f = () => setWarp(false); window.addEventListener('bb:warpdone', f); return () => window.removeEventListener('bb:warpdone', f); }, []);
   const [magic, setMagic] = useState<Person | null>(null);
   const [me, setMe] = useState<Person | null>(null);
   const [chat, setChat] = useState<Conv | null>(null);
@@ -427,7 +439,6 @@ function Main() {
       {chat && me && <Chat me={me} them={chat} close={() => { setChat(null); refresh(); window.dispatchEvent(new Event('bb:convs')); }} say={say} />}
       {toast && <div className="toast">{toast}</div>}
       {magic && !warp && <MatchMagic me={me} them={magic} close={() => setMagic(null)} open={() => { const m = magic; setMagic(null); setTab('bips'); if (m) void openChatId(m.id); }} />}
-      {warp && <Warp onDone={() => { try { sessionStorage.setItem('bb_warp', '1'); } catch { /* */ } setWarp(false); }} />}
     </>
   );
 }
