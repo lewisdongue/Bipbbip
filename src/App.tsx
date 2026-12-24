@@ -8,7 +8,7 @@ type Rev = { id: string; name: string; age: number; color: string; mutual: boole
 type Status = { credits: number; bipped_me: number; close_admirers: number; has_profile: boolean; boost_until: string | null };
 type Tab = 'radar' | 'bips' | 'recharge' | 'profile';
 
-const Logo = ({ s }: { s?: number }) => <span className="logo" style={s ? { fontSize: s } : undefined}>Bip<i>bb</i>ip</span>;
+const Logo = ({ s }: { s?: number }) => <span className="logo" style={s ? { fontSize: s } : undefined}><img src="/logo-128.png" alt="" /><span>Bip<i>bb</i>ip</span></span>;
 const ini = (n: string) => (n || '?').trim().slice(0, 2).toUpperCase();
 const errMsg = (e: unknown) => (String((e as { message?: string })?.message || e).includes('NOT_ENOUGH_CREDITS') ? t.notEnough : t.error);
 const hash = (s: string) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
