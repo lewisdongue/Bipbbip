@@ -40,7 +40,7 @@ function MapInner({ me, goRadar, rebuild }: { me: { lat: number; lng: number } |
       style: 'https://tiles.openfreemap.org/styles/dark',
       center: me && inCM(me.lat, me.lng) ? [me.lng, me.lat] : [YAOUNDE[1], YAOUNDE[0]],
       preserveDrawingBuffer: false, fadeDuration: 0,
-      zoom: 13.5, minZoom: 5.2, maxZoom: 18,
+      zoom: 13.5, minZoom: 4.6, maxZoom: 18,
       maxBounds: CM_BOUNDS,
       attributionControl: { compact: true },
       dragRotate: false, pitchWithRotate: false,
