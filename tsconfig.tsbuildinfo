@@ -1,1 +1,1 @@
-{"root":["./src/App.tsx","./src/i18n.ts","./src/main.tsx","./src/supabase.ts"],"version":"5.9.3"}
+{"root":["./src/App.tsx","./src/InstallSheet.tsx","./src/i18n.ts","./src/install.ts","./src/main.tsx","./src/push.ts","./src/supabase.ts"],"version":"5.9.3"}

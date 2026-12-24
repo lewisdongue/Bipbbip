@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, PACKS } from './supabase';
 import { t, fmt, isFr } from './i18n';
+import InstallSheet from './InstallSheet';
+import { consumeInstallParam, needsWall, openInstallSheet, openInstallWall, useInstallSheet } from './install';
+import { askPush, flushPush, pushState, syncPush, type PushState } from './push';
 
 type Near = { id: string; name: string; age: number; color: string; distance_m: number; bipped_by_me: boolean; minutes_ago: number; boosted: boolean };
 type Rev = { id: string; name: string; age: number; color: string; mutual: boolean };
@@ -46,8 +49,19 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
+  const sheet = useInstallSheet();
+  useEffect(() => {
+    const arrived = consumeInstallParam();
+    if (needsWall()) openInstallWall();
+    else if (arrived) openInstallSheet('guide');
+    const onInstalled = () => { if (needsWall()) openInstallSheet('installed'); };
+    window.addEventListener('bipbbip:installed', onInstalled);
+    return () => window.removeEventListener('bipbbip:installed', onInstalled);
+  }, []);
+  void sheet;
   return (
     <div className="desk">
+      <InstallSheet />
       <Landing />
       <div className="phone">
         {session === undefined ? <div className="center"><div className="spin" /></div> : session ? <Main /> : <Welcome />}
@@ -154,7 +168,9 @@ function Welcome() {
 
 function Main() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [tab, setTab] = useState<Tab>('radar');
+  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get('tab') === 'bips' ? 'bips' : 'radar'));
+  const [notif, setNotif] = useState<PushState>(() => pushState());
+  const [askNotif, setAskNotif] = useState(false);
   const [near, setNear] = useState<Near[]>([]);
   const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>('ask');
   const [city, setCity] = useState('');
@@ -194,11 +210,28 @@ function Main() {
       if (Date.now() - lastSent.current < 15000) return;
       lastSent.current = Date.now();
       await supabase.rpc('update_location', { p_lat: lat, p_lng: lng });
-      loadNear(); refresh();
+      flushPush(); loadNear(); refresh();
     }, () => { watching.current = false; setLoc('denied'); }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
   }, [loadNear, refresh]);
 
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    void syncPush();
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === 'bip-push') { refresh(); loadNear(); }
+      if (e.data?.type === 'resubscribe') void syncPush();
+    };
+    navigator.serviceWorker?.addEventListener('message', onMsg);
+    const onVis = () => { if (document.visibilityState === 'visible') { setNotif(pushState()); void syncPush(); refresh(); } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { navigator.serviceWorker?.removeEventListener('message', onMsg); document.removeEventListener('visibilitychange', onVis); };
+  }, [refresh, loadNear]);
+  useEffect(() => {
+    if (!status?.has_profile || pushState() !== 'default') return;
+    let last = 0;
+    try { last = Number(localStorage.getItem('bb_notif_asked') || 0); } catch { /* */ }
+    if (Date.now() - last > 20 * 3600 * 1000) setAskNotif(true);
+  }, [status?.has_profile]);
   useEffect(() => {
     navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((r) => { if (r.state === 'granted') startLoc(); }).catch(() => {});
   }, [startLoc]);
@@ -209,6 +242,7 @@ function Main() {
 
   if (!status) return <div className="center"><div className="spin" /></div>;
   if (!status.has_profile) return <Onboard done={refresh} />;
+  if (askNotif) return <NotifStep done={(st) => { try { localStorage.setItem('bb_notif_asked', String(Date.now())); } catch { /* */ } setNotif(st); setAskNotif(false); }} />;
 
   const setCredits = (c: number) => setStatus((s) => (s ? { ...s, credits: c } : s));
   const top = (
@@ -224,7 +258,7 @@ function Main() {
         {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
-        {tab === 'profile' && <>{top}<Profile status={status} refresh={refresh} say={say} goRecharge={() => setTab('recharge')} /></>}
+        {tab === 'profile' && <>{top}<Profile status={status} refresh={refresh} say={say} goRecharge={() => setTab('recharge')} notif={notif} setNotif={setNotif} /></>}
       </div>
       {tab !== 'recharge' && (
         <nav className="nav">
@@ -288,6 +322,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
     setBusy('');
     if (error) { say(errMsg(error)); return; }
     const r = data as { credits: number; mutual: boolean };
+    flushPush();
     setCredits(r.credits);
     say(r.mutual ? t.match : t.matchesToast(0));
     navigator.vibrate?.(r.mutual ? [100, 60, 100] : 40);
@@ -352,7 +387,7 @@ function Bips({ status, refresh, say, setCredits, goRecharge }: { status: Status
   const bipBack = async (p: Rev) => {
     const { data, error } = await supabase.rpc('send_bip', { p_to: p.id });
     if (error) { say(errMsg(error)); return; }
-    setCredits((data as { credits: number }).credits); say(t.match); navigator.vibrate?.([100, 60, 100]); load();
+    flushPush(); setCredits((data as { credits: number }).credits); say(t.match); navigator.vibrate?.([100, 60, 100]); load();
   };
   const block = async (p: Rev) => { await supabase.rpc('block_user', { p_id: p.id }); say(t.blocked); load(); };
   return (
@@ -472,6 +507,7 @@ function Alarm({ n, credits, close, done, say }: { n: number; credits: number; c
     setBusy(false);
     if (error) { say(errMsg(error)); return; }
     const r = data as { credits: number; matches: number };
+    flushPush();
     navigator.vibrate?.([100, 60, 100]);
     done(r.credits, t.matchesToast(r.matches));
   };
@@ -493,7 +529,7 @@ function Alarm({ n, credits, close, done, say }: { n: number; credits: number; c
   );
 }
 
-function Profile({ status, refresh, say, goRecharge }: { status: Status; refresh: () => void; say: (m: string) => void; goRecharge: () => void }) {
+function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status: Status; refresh: () => void; say: (m: string) => void; goRecharge: () => void; notif: PushState; setNotif: (s: PushState) => void }) {
   const [p, setP] = useState<{ id: string; name: string; age: number; color: string; visible: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -533,8 +569,33 @@ function Profile({ status, refresh, say, goRecharge }: { status: Status; refresh
         <div className="tx"><b>{t.visible}</b></div>
         <button className={'bip' + (p.visible ? '' : ' done')} onClick={toggle}>{p.visible ? 'ON' : 'OFF'}</button>
       </div>
+      {notif !== 'unsupported' && notif !== 'needs-install' && (
+        <div className="row" style={{ padding: '14px 12px 14px 16px' }}>
+          <div className="tx"><b>{t.notifRow}</b>{notif === 'denied' && <span style={{ whiteSpace: 'normal' }}>{t.notifDenied}</span>}</div>
+          {notif === 'granted' ? <button className="bip" onClick={() => void supabase.functions.invoke('push', { body: { action: 'test' } })}>ON</button>
+            : notif === 'default' ? <button className="bip coral" onClick={async () => setNotif(await askPush())}>{t.notifOn.split(' ')[0]}</button>
+            : <button className="bip done" disabled>OFF</button>}
+        </div>
+      )}
       {ios && <div className="empty">{t.installIos}</div>}
       <p className="note" style={{ margin: '6px 0 10px' }}>{t.privacy}</p>
+    </div>
+  );
+}
+
+function NotifStep({ done }: { done: (s: PushState) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="screen">
+      <div className="full">
+        <Logo />
+        <div className="np-bell">{I.heart('#FF4D6D', 54)}</div>
+        <h1 style={{ fontSize: 30, fontWeight: 800, textAlign: 'center', lineHeight: 1.15 }}>{t.notifTitle}</h1>
+        <p style={{ color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>{t.notifText}</p>
+        <div className="np-card"><img src="/icon-192.png" alt="" /><div><b>{t.notifSample}</b><span>{t.notifSampleSub}</span></div></div>
+        <button className="cta" style={{ marginTop: 'auto' }} disabled={busy} onClick={async () => { setBusy(true); const st = await askPush(); setBusy(false); done(st); }}>{t.notifOn}</button>
+        <button className="link" style={{ color: 'var(--muted)', fontSize: 14, padding: 10 }} onClick={() => done(pushState())}>{t.notifLater}</button>
+      </div>
     </div>
   );
 }
