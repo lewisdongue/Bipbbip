@@ -1,1 +1,1 @@
-{"root":["./src/App.tsx","./src/InstallSheet.tsx","./src/MapView.tsx","./src/Warp.tsx","./src/i18n.ts","./src/install.ts","./src/main.tsx","./src/photo.ts","./src/push.ts","./src/sfx.ts","./src/supabase.ts"],"version":"5.9.3"}
+{"root":["./src/App.tsx","./src/Cropper.tsx","./src/InstallSheet.tsx","./src/MapView.tsx","./src/Warp.tsx","./src/i18n.ts","./src/install.ts","./src/main.tsx","./src/photo.ts","./src/push.ts","./src/sfx.ts","./src/supabase.ts"],"version":"5.9.3"}

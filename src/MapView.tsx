@@ -63,7 +63,11 @@ export default function MapView({ me, goRadar }: { me: { lat: number; lng: numbe
       }
     });
     map.current = m;
-    return () => { m.remove(); map.current = null; };
+    // phones: the container gets its real size a moment after the tab opens — resize until it is right
+    const ro = new ResizeObserver(() => m.resize());
+    ro.observe(box.current);
+    const fix = [60, 300, 900].map((ms) => window.setTimeout(() => m.resize(), ms));
+    return () => { ro.disconnect(); fix.forEach(clearTimeout); m.remove(); map.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

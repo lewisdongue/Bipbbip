@@ -5,6 +5,7 @@ import { t, fmt, isFr } from './i18n';
 import InstallSheet from './InstallSheet';
 import { sfx, wireTapSounds } from './sfx';
 import { Warp } from './Warp';
+import Cropper from './Cropper';
 import { lazy, Suspense } from 'react';
 const MapView = lazy(() => import('./MapView'));
 import { consumeInstallParam, needsWall, openInstallSheet, openInstallWall, useInstallSheet } from './install';
@@ -198,9 +199,10 @@ function Main() {
   const [askNotif, setAskNotif] = useState(false);
   const [warp, setWarp] = useState(() => { try { return !sessionStorage.getItem('bb_warp'); } catch { return false; } });
   const [near, setNear] = useState<Near[]>([]);
-  const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>('ask');
+  const cachedPos = (() => { try { const v = JSON.parse(localStorage.getItem('bb_pos') || 'null'); return localStorage.getItem('bb_loc') === '1' && v ? v as { lat: number; lng: number } : null; } catch { return null; } })();
+  const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>(cachedPos ? 'on' : 'ask');
   const [city, setCity] = useState('');
-  const [pos, setPos] = useState<{ lat: number; lng: number } | null>(null);
+  const [pos, setPos] = useState<{ lat: number; lng: number } | null>(cachedPos);
   const [toast, setToast] = useState('');
   const [alarm, setAlarm] = useState(false);
   const shown = useRef(0);
@@ -230,6 +232,7 @@ function Main() {
       setLoc('on');
       const { latitude: lat, longitude: lng } = p.coords;
       setPos({ lat, lng });
+      try { localStorage.setItem('bb_loc', '1'); localStorage.setItem('bb_pos', JSON.stringify({ lat, lng })); } catch { /* */ }
       if (!named) {
         named = true;
         fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=${isFr ? 'fr' : 'en'}`)
@@ -239,8 +242,15 @@ function Main() {
       lastSent.current = Date.now();
       await supabase.rpc('update_location', { p_lat: lat, p_lng: lng });
       flushPush(); loadNear(); refresh();
-    }, () => { watching.current = false; setLoc('denied'); }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+    }, (err) => {
+      watching.current = false;
+      // only a real "no" turns the radar off; a slow GPS just retries
+      if (err.code === 1) { try { localStorage.removeItem('bb_loc'); } catch { /* */ } setLoc('denied'); }
+      else window.setTimeout(() => startLocRef.current(), 5000);
+    }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 30000 });
   }, [loadNear, refresh]);
+  const startLocRef = useRef(startLoc);
+  startLocRef.current = startLoc;
 
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => { const f = () => window.setTimeout(() => setTab('recharge'), 900); window.addEventListener('bb:broke', f); return () => window.removeEventListener('bb:broke', f); }, []);
@@ -262,8 +272,18 @@ function Main() {
     if (Date.now() - last > 20 * 3600 * 1000) setAskNotif(true);
   }, [status?.has_profile]);
   useEffect(() => {
-    navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((r) => { if (r.state === 'granted') startLoc(); }).catch(() => {});
-  }, [startLoc]);
+    // location stays on: once allowed, the radar starts by itself at every launch (no button to tap again)
+    let allowed = false;
+    try { allowed = localStorage.getItem('bb_loc') === '1'; } catch { /* */ }
+    if (allowed) { startLoc(); if (cachedPos) loadNear(); }
+    navigator.permissions?.query({ name: 'geolocation' as PermissionName }).then((r) => {
+      if (r.state === 'granted') startLoc();
+      r.onchange = () => { if (r.state === 'granted') startLoc(); };
+    }).catch(() => {});
+    const onVis = () => { if (document.visibilityState === 'visible' && !watching.current) { try { if (localStorage.getItem('bb_loc') === '1') startLoc(); } catch { /* */ } } };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, [startLoc]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const id = setInterval(() => { if (document.visibilityState === 'visible') { refresh(); if (loc === 'on') loadNear(); } }, 15000);
     return () => clearInterval(id);
@@ -505,6 +525,7 @@ function PhotoButtons({ onDone, small }: { onDone: () => void; small?: boolean }
   const gal = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [crop, setCrop] = useState<File | null>(null);
   const pick = async (f?: File) => {
     if (!f) return;
     setBusy(true); setErr('');
@@ -514,7 +535,8 @@ function PhotoButtons({ onDone, small }: { onDone: () => void; small?: boolean }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <input ref={cam} type="file" accept="image/*" capture="user" hidden onChange={(e) => pick(e.target.files?.[0])} />
-      <input ref={gal} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+      <input ref={gal} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCrop(f); }} />
+      {crop && <Cropper file={crop} onCancel={() => setCrop(null)} onDone={(f) => { setCrop(null); void pick(f); }} />}
       {small ? (
         <button className="link" style={{ color: 'var(--coral)', fontSize: 14, fontWeight: 600, padding: 4 }} disabled={busy} onClick={() => gal.current?.click()}>{busy ? t.photoUploading : t.photoChange}</button>
       ) : (
