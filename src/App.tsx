@@ -72,9 +72,10 @@ function Landing() {
   );
 }
 
-function MiniRadar({ people }: { people: { k: string; l: string; c: string; x: number; y: number; s: number; on?: boolean }[] }) {
+function MiniRadar({ people, side }: { people: { k: string; l: string; c: string; x: number; y: number; s: number; on?: boolean }[]; side?: JSX.Element }) {
   return (
-    <div className="radar">
+    <div className={'radar' + (side ? ' withside' : '')}>
+      {side}
       <div className="c c1" /><div className="c c2" /><div className="c c3" /><div className="c pulse" />
       {people.map((p) => (
         <div key={p.k} className={'dot' + (p.on ? ' on' : '') + (p.l === '?' ? ' q' : '')}
@@ -82,6 +83,39 @@ function MiniRadar({ people }: { people: { k: string; l: string; c: string; x: n
       ))}
       <div className="me">{t.you}</div>
     </div>
+  );
+}
+
+
+const FULL = 30000;
+function Bottle({ credits, onClick }: { credits: number; onClick: () => void }) {
+  const p = Math.min(1, credits / FULL);
+  const shown = credits > 0 ? Math.max(0.035, p) : 0;
+  const top = 46, bottom = 150;
+  const y = bottom - (bottom - top) * shown;
+  const body = 'M22 8h16v14c0 4 12 10 12 24v96c0 6-4 10-10 10H20c-6 0-10-4-10-10V46c0-14 12-20 12-24z';
+  return (
+    <button className="bottle" onClick={onClick} aria-label={t.recharge}>
+      <svg viewBox="0 0 60 160" width="54" height="144">
+        <defs>
+          <clipPath id="bclip"><path d={body} /></clipPath>
+          <linearGradient id="bliq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFC53D" /><stop offset="1" stopColor="#FF4D6D" /></linearGradient>
+        </defs>
+        <path d={body} fill="#26262E" />
+        {[0.25, 0.5, 0.75].map((f) => <rect key={f} x="44" y={bottom - (bottom - top) * f} width="5" height="1.6" rx=".8" fill="#4A4A55" />)}
+        <g clipPath="url(#bclip)">
+          <g style={{ transform: `translateY(${y}px)`, transition: 'transform 1.2s cubic-bezier(.2,.8,.2,1)' }}>
+            <path className="wave" d="M-60 0q7.5-5 15 0t15 0 15 0 15 0 15 0 15 0 15 0 15 0 15 0 15 0V200H-60z" fill="url(#bliq)" />
+          </g>
+          <circle className="bub b1" cx="24" cy="150" r="2" fill="#fff" opacity=".5" />
+          <circle className="bub b2" cx="36" cy="150" r="1.5" fill="#fff" opacity=".5" />
+          <rect x="15" y="50" width="5" height="80" rx="2.5" fill="#fff" opacity=".12" />
+        </g>
+        <rect x="19" y="2" width="22" height="9" rx="3" fill="#FF4D6D" />
+      </svg>
+      <b>{Math.round(p * 100)} %</b>
+      <span>{fmt(credits)} / {fmt(FULL)}</span>
+    </button>
   );
 }
 
@@ -187,7 +221,7 @@ function Main() {
   return (
     <>
       <div className="screen">
-        {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} /></>}
+        {tab === 'radar' && <>{top}<Radar near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
         {tab === 'profile' && <>{top}<Profile status={status} refresh={refresh} say={say} goRecharge={() => setTab('recharge')} /></>}
@@ -244,8 +278,8 @@ function Onboard({ done }: { done: () => void }) {
   );
 }
 
-function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goBips }: {
-  near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void;
+function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goBips, goRecharge }: {
+  near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
 }) {
   const [busy, setBusy] = useState('');
   const bip = async (p: Near) => {
@@ -263,7 +297,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
   const off = shown.length ? hash(shown[0].id) % 360 : 0;
   const dots = shown.map((p, i) => {
     const ang = ((off + (i * 360) / Math.max(shown.length, 5) + (hash(p.id) % 18)) * Math.PI) / 180;
-    const r = 62 + Math.min(1, p.distance_m / 300) * 66 - (i % 2) * 6;
+    const r = 62 + Math.min(1, p.distance_m / 300) * 56 - (i % 2) * 6;
     const s = p.distance_m < 50 ? 44 : p.distance_m < 150 ? 40 : 34;
     return { k: p.id, l: ini(p.name), c: p.color, x: Math.round(r * Math.cos(ang)), y: Math.round(r * Math.sin(ang)), s, on: p.bipped_by_me };
   });
@@ -273,7 +307,7 @@ function Radar({ near, loc, city, startLoc, status, setCredits, say, reload, goB
         <h1>{t.around}</h1>
         <p>{loc === 'on' ? t.nearLine(city, near.length) : t.locNeeded}</p>
       </div>
-      <MiniRadar people={dots} />
+      <MiniRadar people={dots} side={<Bottle credits={status.credits} onClick={goRecharge} />} />
       {loc !== 'on' ? (
         <div className="list"><button className="cta" onClick={startLoc}>{t.allowLoc}</button><p className="note">{t.privacy}</p></div>
       ) : (
@@ -353,7 +387,7 @@ function Recharge({ credits, back, refresh, say }: { credits: number; back: () =
   const [wait, setWait] = useState(false);
   const [ussd, setUssd] = useState('');
   const [busy, setBusy] = useState(false);
-  const full = Math.max(3300, credits);
+  const full = Math.max(FULL, credits);
   const pct = Math.round((credits / full) * 100);
   const digits = phone.replace(/\D/g, '');
   const valid = /^(237)?6\d{8}$/.test(digits);
@@ -390,7 +424,7 @@ function Recharge({ credits, back, refresh, say }: { credits: number; back: () =
         <div className="label" style={{ marginBottom: 10 }}>{t.chooseAmount}</div>
         <div className="packs">
           {PACKS.map(([a, c]) => (
-            <button key={a} className={'pack' + (amt === a ? ' on' : '') + (a === 10000 ? ' gold' : '')} onClick={() => setAmt(a)}>
+            <button key={a} className={'pack' + (amt === a ? ' on' : '') + (a >= 10000 ? ' gold' : '') + (a === 20000 ? ' wide' : '')} onClick={() => setAmt(a)}>
               <b>{fmt(a)} F</b><span>{fmt(c)} {t.credits}</span>
             </button>
           ))}
