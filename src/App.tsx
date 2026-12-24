@@ -205,6 +205,7 @@ function Main() {
   const [tab, setTab] = useState<Tab>(() => { const q = new URLSearchParams(location.search).get('tab'); return q === 'bips' || q === 'map' ? q : 'radar'; });
   const [notif, setNotif] = useState<PushState>(() => pushState());
   const [askNotif, setAskNotif] = useState(false);
+  const [askPhone, setAskPhone] = useState(false);
   const [warp, setWarp] = useState(() => { try { return !sessionStorage.getItem('bb_warp'); } catch { return false; } });
   const [near, setNear] = useState<Near[]>([]);
   const cachedPos = (() => { try { const v = JSON.parse(localStorage.getItem('bb_pos') || 'null'); return localStorage.getItem('bb_loc') === '1' && v ? v as { lat: number; lng: number } : null; } catch { return null; } })();
@@ -261,6 +262,13 @@ function Main() {
   startLocRef.current = startLoc;
 
   useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => {
+    if (!status?.has_profile) return;
+    const ua = navigator.userAgent;
+    const platform = /iPhone|iPad|iPod/.test(ua) ? 'ios' : /Android/.test(ua) ? 'android' : 'desktop';
+    const installed = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    void supabase.rpc('touch_profile', { p_lang: (navigator.language || '').slice(0, 10), p_platform: platform, p_installed: !!installed, p_city: city });
+  }, [status?.has_profile, city]);
   useEffect(() => { const id = window.setTimeout(() => { void loadMap(); }, 1500); return () => window.clearTimeout(id); }, []);
   useEffect(() => { const f = () => window.setTimeout(() => setTab('recharge'), 900); window.addEventListener('bb:broke', f); return () => window.removeEventListener('bb:broke', f); }, []);
   useEffect(() => {
@@ -280,6 +288,11 @@ function Main() {
     try { last = Number(localStorage.getItem('bb_notif_asked') || 0); } catch { /* */ }
     if (Date.now() - last > 20 * 3600 * 1000) setAskNotif(true);
   }, [status?.has_profile]);
+  useEffect(() => {
+    if (!status?.has_profile || !status.photo_v) return;
+    try { if (localStorage.getItem('bb_phone_asked')) return; } catch { return; }
+    void supabase.rpc('my_phone').then(({ data }) => { if (!data) setAskPhone(true); });
+  }, [status?.has_profile, status?.photo_v]);
   useEffect(() => {
     // location stays on: once allowed, the radar starts by itself at every launch (no button to tap again)
     // Never trigger the system prompt by ourselves on launch: start the GPS only when the
@@ -304,6 +317,7 @@ function Main() {
   if (!status) return <div className="center"><div className="spin" /></div>;
   if (!status.has_profile) return <Onboard done={refresh} />;
   if (!status.photo_v) return <PhotoStep done={refresh} />;
+  if (askPhone && !askNotif) return <PhoneStep done={(c) => { try { localStorage.setItem('bb_phone_asked', '1'); } catch { /* */ } if (typeof c === 'number') setStatus((x) => (x ? { ...x, credits: c } : x)); setAskPhone(false); }} />;
   if (askNotif) return <NotifStep done={(st) => { try { localStorage.setItem('bb_notif_asked', String(Date.now())); } catch { /* */ } setNotif(st); setAskNotif(false); }} />;
 
   const setCredits = (c: number) => setStatus((s) => (s ? { ...s, credits: c } : s));
@@ -749,6 +763,7 @@ function Profile({ status, refresh, say, goRecharge, notif, setNotif }: { status
             : <button className="bip done" disabled>OFF</button>}
         </div>
       )}
+      <PhoneCard onCredits={() => refresh()} />
       {ios && <div className="empty">{t.installIos}</div>}
       <p className="note" style={{ margin: '6px 0 10px' }}>{t.privacy}</p>
     </div>
@@ -768,6 +783,57 @@ function NotifStep({ done }: { done: (s: PushState) => void }) {
         <button className="cta" style={{ marginTop: 'auto' }} disabled={busy} onClick={async () => { setBusy(true); const st = await askPush(); setBusy(false); done(st); }}>{t.notifOn}</button>
         <button className="link" style={{ color: 'var(--muted)', fontSize: 14, padding: 10 }} onClick={() => done(pushState())}>{t.notifLater}</button>
       </div>
+    </div>
+  );
+}
+
+function PhoneField({ onSaved, cta }: { onSaved: (credits?: number, bonus?: number) => void; cta: string }) {
+  const [v, setV] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const ok = v.replace(/\D/g, '').length >= 8;
+  const save = async () => {
+    setBusy(true); setErr('');
+    const { data, error } = await supabase.rpc('save_phone', { p_phone: v });
+    setBusy(false);
+    if (error) { sfx.error(); setErr(t.phoneBad); return; }
+    const r = data as { bonus: number; credits: number };
+    if (r.bonus) sfx.coins(); else sfx.ok();
+    onSaved(r.credits, r.bonus);
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <input className="input" inputMode="tel" autoComplete="tel" placeholder="+237 6XX XX XX XX" value={v} onChange={(e) => setV(e.target.value.slice(0, 20))} />
+      {err && <p className="err">{err}</p>}
+      <button className="cta" disabled={!ok || busy} onClick={save}>{cta}</button>
+    </div>
+  );
+}
+
+function PhoneStep({ done }: { done: (credits?: number) => void }) {
+  return (
+    <div className="screen">
+      <div className="full">
+        <Logo />
+        <div className="np-bell"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#FF4D6D" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="2" width="12" height="20" rx="3" /><path d="M11 18h2" /></svg></div>
+        <h1 style={{ fontSize: 28, fontWeight: 800, textAlign: 'center', lineHeight: 1.15 }}>{t.phoneTitle}</h1>
+        <p style={{ color: 'var(--muted)', textAlign: 'center', lineHeight: 1.5 }}>{t.phoneText}</p>
+        <span className="gift" style={{ alignSelf: 'center' }}>{t.phoneBonus}</span>
+        <div style={{ marginTop: 'auto' }}><PhoneField cta={t.phoneSave} onSaved={(c) => done(c)} /></div>
+        <button className="link" style={{ color: 'var(--muted)', fontSize: 14, padding: 10 }} onClick={() => done()}>{t.notifLater}</button>
+      </div>
+    </div>
+  );
+}
+
+function PhoneCard({ onCredits }: { onCredits: () => void }) {
+  const [phone, setPhone] = useState<string | null | undefined>(undefined);
+  useEffect(() => { void supabase.rpc('my_phone').then(({ data }) => setPhone((data as string) || null)); }, []);
+  if (phone === undefined) return null;
+  return (
+    <div className="row" style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16, gap: 10 }}>
+      <div className="tx"><b>{t.phoneRow}</b><span style={{ whiteSpace: 'normal' }}>{phone ? phone : t.phoneBonus}</span></div>
+      {!phone && <PhoneField cta={t.phoneSave} onSaved={(_c, b) => { onCredits(); setPhone('…'); void supabase.rpc('my_phone').then(({ data }) => setPhone((data as string) || '…')); void b; }} />}
     </div>
   );
 }
