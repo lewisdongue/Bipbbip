@@ -98,7 +98,7 @@ function MiniRadar({ people, side }: { people: { k: string; l: string; c: string
 }
 
 
-const FULL = 30000;
+const FULL = 50000;
 function Bottle({ credits, onClick }: { credits: number; onClick: () => void }) {
   const p = Math.min(1, credits / FULL);
   const shown = credits > 0 ? Math.max(0.035, p) : 0;
@@ -650,6 +650,7 @@ function Recharge({ credits, back, refresh, say }: { credits: number; back: () =
         <div className="packs">
           {PACKS.map(([a, c]) => (
             <button key={a} className={'pack' + (amt === a ? ' on' : '') + (a >= 10000 ? ' gold' : '') + (a === 20000 ? ' wide' : '')} onClick={() => setAmt(a)}>
+              {a === 20000 && <i className="best">{t.bestValue(fmt(c - a))}</i>}
               <b>{fmt(a)} F</b><span>{fmt(c)} {t.credits}</span>
             </button>
           ))}
@@ -881,11 +882,12 @@ function LangSwitch() {
 }
 
 function InviteCard() {
-  const [st, setSt] = useState<{ count: number; earned: number } | null>(null);
+  const [st, setSt] = useState<{ count: number; month_xaf: number; total_xaf: number; paid_xaf: number } | null>(null);
   const [uid, setUid] = useState('');
+  const [copied, setCopied] = useState(false);
   useEffect(() => {
     void supabase.auth.getUser().then(({ data }) => setUid(data.user?.id || ''));
-    void supabase.rpc('my_referrals').then(({ data }) => setSt(data as { count: number; earned: number }));
+    void supabase.rpc('my_referrals').then(({ data }) => setSt(data as typeof st));
   }, []);
   const link = `https://www.bipbbip.com/?ref=${uid}`;
   const share = async () => {
@@ -893,10 +895,18 @@ function InviteCard() {
     try { if (navigator.share) { await navigator.share({ text, url: link }); return; } } catch { return; }
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
+  const copy = async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* */ } };
   return (
-    <div className="row" style={{ flexDirection: 'column', alignItems: 'stretch', padding: 16, gap: 10 }}>
-      <div className="tx"><b>{t.inviteTitle}</b><span style={{ whiteSpace: 'normal' }}>{st && st.count > 0 ? t.invited(st.count, st.earned) : t.inviteText}</span></div>
+    <div className="ref">
+      <b className="ref-t">{t.refTitle}</b>
+      <p className="ref-p">{t.refText}</p>
+      <div className="ref-stats">
+        <div><b>{fmt(st?.count || 0)}</b><span>{t.refPeople}</span></div>
+        <div><b>{fmt(st?.month_xaf || 0)} F</b><span>{t.refMonth}</span></div>
+        <div><b>{fmt(st?.total_xaf || 0)} F</b><span>{t.refTotal}</span></div>
+      </div>
       <button className="cta" style={{ background: '#25D366', color: '#0B2E17' }} disabled={!uid} onClick={share}>{t.inviteBtn}</button>
+      <button className="cta soft" style={{ fontSize: 14, minHeight: 46 }} disabled={!uid} onClick={copy}>{copied ? t.linkCopied : t.copyMyLink}</button>
     </div>
   );
 }

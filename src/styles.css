@@ -336,3 +336,14 @@ p { margin: 0; }
 .lang button { padding: 7px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .lang button.on { background: var(--coral); color: #fff; }
 .sheet .cta.soft { background: #2A2A33; }
+
+.ref { background: linear-gradient(160deg, #2A1520, #1A1A20 60%); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.ref-t { font-family: Sora, sans-serif; font-size: 17px; font-weight: 800; }
+.ref-p { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.ref-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ref-stats div { background: rgba(255,255,255,.05); border-radius: 14px; padding: 10px 6px; text-align: center; }
+.ref-stats b { display: block; font-family: Sora, sans-serif; font-size: 16px; font-weight: 800; color: var(--yellow); white-space: nowrap; }
+.ref-stats span { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.pack { position: relative; }
+.pack .best { position: absolute; left: 50%; top: -10px; transform: translateX(-50%); background: var(--yellow); color: var(--ink); font-style: normal; font-size: 11px; font-weight: 800; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.packs { padding-top: 6px; row-gap: 14px; }
