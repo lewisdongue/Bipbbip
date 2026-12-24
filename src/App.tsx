@@ -241,6 +241,9 @@ function Main() {
     if ((seen && fresh.length) || ((force || wantMatch.current) && list.length)) { wantMatch.current = false; setMagic(fresh[0] || list[0]); }
   }, []);
   const [near, setNear] = useState<Near[]>([]);
+  const [radius, setRadiusS] = useState<number>(() => { try { return Number(localStorage.getItem('bb_radius')) === 10000 ? 10000 : 50; } catch { return 50; } });
+  const radiusRef = useRef(radius); radiusRef.current = radius;
+  const [scanning, setScanning] = useState(false);
   const cachedPos = (() => { try { const v = JSON.parse(localStorage.getItem('bb_pos') || 'null'); return localStorage.getItem('bb_loc') === '1' && v ? v as { lat: number; lng: number } : null; } catch { return null; } })();
   const [loc, setLoc] = useState<'ask' | 'on' | 'denied'>(cachedPos ? 'on' : 'ask');
   const [city, setCity] = useState('');
@@ -266,9 +269,18 @@ function Main() {
     if (s.close_admirers === 0) shown.current = 0;
   }, []);
   const loadNear = useCallback(async () => {
-    const { data } = await supabase.rpc('nearby', { p_radius: 300 });
-    if (data) setNear(data as Near[]);
+    const r = radiusRef.current;
+    const { data } = await supabase.rpc('nearby', { p_radius: r });
+    if (data && r === radiusRef.current) setNear(data as Near[]);
   }, []);
+  const setRadius = useCallback(async (r: number) => {
+    if (r === radiusRef.current) return;
+    try { localStorage.setItem('bb_radius', String(r)); } catch { /* */ }
+    radiusRef.current = r; setRadiusS(r); setScanning(true); setNear([]); sfx.tab();
+    const t0 = Date.now();
+    await loadNear();
+    window.setTimeout(() => setScanning(false), Math.max(0, 650 - (Date.now() - t0)));
+  }, [loadNear]);
 
   const startLoc = useCallback(() => {
     if (watching.current) return;
@@ -411,7 +423,7 @@ function Main() {
   return (
     <>
       <div className={'screen' + (tab === 'map' ? ' noscroll' : '')}>
-        {tab === 'radar' && <>{top}<Radar live={watching.current} near={near} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} refreshStatus={refresh} /></>}
+        {tab === 'radar' && <>{top}<Radar live={watching.current} near={near} radius={radius} setRadius={setRadius} scanning={scanning} loc={loc} city={city} startLoc={startLoc} status={status} setCredits={setCredits} say={say} reload={loadNear} goBips={() => setTab('bips')} goRecharge={() => setTab('recharge')} refreshStatus={refresh} /></>}
         {tab === 'map' && <Suspense fallback={<div className="mapwrap" style={{ display: 'grid', placeItems: 'center' }}><div className="spin" /></div>}><MapView me={pos} goRadar={() => setTab('radar')} /></Suspense>}
         {tab === 'bips' && <>{top}<Bips status={status} refresh={refresh} say={say} setCredits={setCredits} goRecharge={() => setTab('recharge')} /></>}
         {tab === 'recharge' && <Recharge credits={status.credits} back={() => setTab('radar')} refresh={refresh} say={say} />}
@@ -479,8 +491,8 @@ function Onboard({ done }: { done: () => void }) {
   );
 }
 
-function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reload, goBips, goRecharge, refreshStatus }: {
-  live: boolean; refreshStatus: () => void; near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
+function Radar({ live, near, radius, setRadius, scanning, loc, city, startLoc, status, setCredits, say, reload, goBips, goRecharge, refreshStatus }: {
+  live: boolean; radius: number; setRadius: (r: number) => void; scanning: boolean; refreshStatus: () => void; near: Near[]; loc: string; city: string; startLoc: () => void; status: Status; setCredits: (c: number) => void; say: (m: string) => void; reload: () => void; goBips: () => void; goRecharge: () => void;
 }) {
   const [busy, setBusy] = useState('');
   const [rep, setRep] = useState<Near | null>(null);
@@ -514,18 +526,30 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
   const off = shown.length ? hash(shown[0].id) % 360 : 0;
   const dots = shown.map((p, i) => {
     const ang = ((off + (i * 360) / Math.max(shown.length, 5) + (hash(p.id) % 18)) * Math.PI) / 180;
-    const r = 62 + Math.min(1, p.distance_m / 300) * 56 - (i % 2) * 6;
-    const s = p.distance_m < 50 ? 44 : p.distance_m < 150 ? 40 : 34;
+    const f = Math.min(1, Math.sqrt(p.distance_m / radius));
+    const r = 62 + f * 56 - (i % 2) * 6;
+    const s = f < 0.2 ? 44 : f < 0.5 ? 40 : 34;
     return { k: p.id, l: ini(p.name), c: p.color, x: Math.round(r * Math.cos(ang)), y: Math.round(r * Math.sin(ang)), s, on: p.bipped_by_me, img: blurUrl(p.id, p.photo_v) };
   });
   return (
     <>
       <div className="headline">
         <h1>{t.around}</h1>
-        <p>{loc === 'on' ? t.nearLine(city, near.length) : t.locNeeded}</p>
+        <p>{loc === 'on' ? (scanning ? t.scanning(radius) : t.nearLine(city, near.length, radius)) : t.locNeeded}</p>
         {loc === 'on' && !live && <button className="loc-refresh" onClick={startLoc}>{t.locRefresh}</button>}
       </div>
-      <MiniRadar people={dots} side={<Bottle credits={status.credits} onClick={goRecharge} />} />
+      {loc === 'on' && (
+        <div className={'rad-seg' + (radius > 1000 ? ' wide' : '')} role="radiogroup" aria-label={t.radiusLabel}>
+          <i className="rad-thumb" aria-hidden="true" />
+          <button role="radio" aria-checked={radius <= 1000} className={radius <= 1000 ? 'on' : ''} onClick={() => setRadius(50)}>
+            <b>{t.radiusNear}</b><span>50 m</span>
+          </button>
+          <button role="radio" aria-checked={radius > 1000} className={radius > 1000 ? 'on' : ''} onClick={() => setRadius(10000)}>
+            <b>{t.radiusWide}</b><span>10 km</span>
+          </button>
+        </div>
+      )}
+      <div className={'rad-wrap' + (scanning ? ' scanning' : '') + (radius > 1000 ? ' wide' : '')}><MiniRadar people={scanning ? [] : dots} side={<Bottle credits={status.credits} onClick={goRecharge} />} /><span className="rad-scale">{radius > 1000 ? '10 km' : '50 m'}</span></div>
       {loc !== 'on' ? (
         <div className="list"><button className="cta" onClick={startLoc}>{t.allowLoc}</button><p className="note">{t.privacy}</p><HowItWorks /></div>
       ) : (
@@ -540,7 +564,11 @@ function Radar({ live, near, loc, city, startLoc, status, setCredits, say, reloa
           <div className="list">
             <HowItWorks />
             <div className="label">{t.closest}</div>
-            {near.length === 0 && <div className="empty">{t.noOne}</div>}
+            {near.length === 0 && !scanning && (
+              <div className="empty">{radius > 1000 ? t.noOne : t.noOneNear}
+                {radius <= 1000 && <button className="cta" style={{ marginTop: 14 }} onClick={() => setRadius(10000)}>{t.widen}</button>}
+              </div>
+            )}
             {near.map((p) => (
               <div className="row" key={p.id}>
                 <button onClick={() => setRep(p)} aria-label={t.report} data-nosfx><Av p={p} /></button>
