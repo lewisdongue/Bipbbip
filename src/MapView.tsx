@@ -31,7 +31,13 @@ export default function MapView({ me, goRadar }: { me: { lat: number; lng: numbe
     m.touchZoomRotate.disableRotation();
     m.on('load', () => {
       // brighter place names: quartiers, villages, cities stand out on the dark map
+      const paint = (id: string, k: string, v: unknown) => { try { m.setPaintProperty(id, k, v); } catch { /* */ } };
       for (const l of m.getStyle().layers || []) {
+        if (l.id === 'background') paint(l.id, 'background-color', '#121216');
+        if (l.id === 'water') paint(l.id, 'fill-color', '#16202C');
+        if (l.id === 'landuse_park' || l.id === 'landcover_wood') paint(l.id, 'fill-color', '#15201A');
+        if (l.id === 'building') paint(l.id, 'fill-color', '#1A1A20');
+        if (l.type === 'line' && l.id.startsWith('highway')) paint(l.id, 'line-color', l.id.includes('minor') || l.id.includes('path') ? '#2B2B33' : l.id.includes('casing') ? '#3A3A44' : '#4A4A55');
         if (l.type !== 'symbol') continue;
         const isPlace = l.id.startsWith('place_');
         try {
